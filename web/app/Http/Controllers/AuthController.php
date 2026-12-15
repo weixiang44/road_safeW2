@@ -122,22 +122,38 @@ class AuthController extends Controller
             'password.max' => 'The password can be at most 72 characters.',
         ]);
 
-        $user = DB::connection('users')->transaction(function () use ($data) {
-            return User::create([
-                'user_id' => $data['ic_number'],
-                'full_name' => preg_replace('/\s+/', ' ', trim($data['full_name'])),
-                'email' => $data['email'],
-                'password' => $data['password'],
-                'phone_number' => $data['phone_number'],
-                'account_status' => 'Active',
-                'created_at' => now(),
-                'role_id' => User::ROLE_PUBLIC,
-            ]);
-        });
+        
+$db = DB::connection('users');
+
+$user = $db->transaction(function () use ($data, $request, $db) {
+    // Set audit information for the MySQL trigger.
+    $db->statement(
+        'SET @audit_user_id = ?, @audit_ip_address = ?',
+        [null, $request->ip()]
+    );
+
+    try {
+        return User::create([
+            'user_id' => $data['ic_number'],
+            'full_name' => preg_replace('/\s+/', ' ', trim($data['full_name'])),
+            'email' => $data['email'],
+            'password' => $data['password'],
+            'phone_number' => $data['phone_number'],
+            'account_status' => 'Active',
+            'created_at' => now(),
+            'role_id' => User::ROLE_PUBLIC,
+        ]);
+    } finally {
+        // Prevent audit information from leaking into later queries.
+        $db->statement(
+            'SET @audit_user_id = NULL, @audit_ip_address = NULL'
+        );
+    }
+});
+
 
         Auth::login($user);
         $request->session()->regenerate();
-        Audit::log('Sign up', 'User Management', $user->user_id, 'Public account created');
 
         return redirect()->route('reports.create')->with('success', 'Account created. You can report an accident now.');
     }
