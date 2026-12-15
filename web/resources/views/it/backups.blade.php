@@ -38,7 +38,8 @@
                 <p class="mt-3 w-full rounded-md border border-rs-line bg-rs-canvas px-3 py-2 text-sm text-rs-muted">No backups yet. Run a backup first.</p>
             @else
                 <p class="mt-3 w-full rounded-md border border-[#f5d77a] bg-rs-amber-100 px-3 py-2 text-left text-sm text-rs-amber-ink">
-                    <strong>Replaces current records</strong> with the copy you choose. The audit trail is kept.</p>
+                    {{-- RoadSafe v2 — Warn IT before confirmation that PostgreSQL recovery is separate. --}}
+                    <strong>Replaces eligible records</strong> with the copy you choose. The audit trail is kept. Traffic Enforcement requires separate recovery on the Ubuntu VM.</p>
                 <form method="POST" action="{{ route('it.backups.restore') }}" id="restore-form" class="mt-4 grid w-full gap-3 text-left" data-submitting="Restoring...">
                     @csrf
                     <div class="field">
@@ -88,9 +89,9 @@
     @if ($files->isNotEmpty())
         <x-dialog id="restore-dialog" title="Restore this backup?">
             <div class="grid gap-3 p-4">
-                <p>Every record will be replaced with the copy you chose. Anything added since that backup will be lost. Run a fresh backup first if you may need today's data.</p>
+                <p>Traffic Enforcement stays unchanged. Records in the other selected databases will be replaced. Anything added since that backup will be lost. Run a fresh backup first if you may need today's data.</p>
                 <label for="restore-confirm" class="flex min-h-11 items-center gap-2.5 font-semibold">
-                    <input id="restore-confirm" type="checkbox" name="confirm" value="1" form="restore-form" class="size-5 accent-rs-red">I understand the current records will be replaced</label>
+                    <input id="restore-confirm" type="checkbox" name="confirm" value="1" form="restore-form" class="size-5 accent-rs-red">I understand eligible records will be replaced</label>
                 <div class="flex flex-wrap justify-end gap-3">
                     <button type="button" class="btn btn-outline" data-dialog-close autofocus>Keep current records</button>
                     <button type="submit" form="restore-form" class="btn btn-danger">Restore</button>

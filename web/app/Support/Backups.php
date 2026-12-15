@@ -14,7 +14,7 @@ use App\Services\HubApiService;
  * File names look like roadsafe-20261124-000000-auto.json.
  *
  * This copies data only. Tables and procedures come from the SQL scripts in database/,
- * so after losing a whole server: run 01_schema.sql and 03_procedures.sql, then restore.
+ * use the VM dump for enforcement recovery, including its audit history and routines.
  */
 class Backups
 {
@@ -140,7 +140,7 @@ class Backups
     }
 
     /**
-     * Replaces each database's records with the copy in the file. Each database is restored in its own
+     * Excludes enforcement. Replaces each other database's records with the copy in the file. Each database is restored in its own
      * transaction: if one fails, that database is left exactly as it was and the others still restore.
      *
      * @return array{restored: array<string,int>, failed: array<int,string>}
@@ -153,6 +153,12 @@ class Backups
 
         foreach ($payload['databases'] ?? [] as $connection => $section) {
             if (! isset(self::TABLES[$connection])) {
+                continue;
+            }
+            // A JSON snapshot cannot recover the audit table, routines or ID sequence.
+            // RoadSafe v2 — Skip this section before opening a write connection. Other databases still restore.
+            if ($connection === 'enforcement') {
+                $failed[] = 'Traffic Enforcement (use the VM recovery script)';
                 continue;
             }
             $tables = array_values(array_diff(self::TABLES[$connection], self::KEEP_ON_RESTORE));

@@ -140,7 +140,7 @@ class PatrolController extends Controller
         // The leader goes first, then the other officers. All are users in the User database (MySQL),
         // so check them there before writing to PostgreSQL.
         $crew = array_values(array_unique([$data['leader'], ...($data['crew'] ?? [])]));
-        
+
         try {
             $valid = DB::connection('users')->table('USERS')
                 ->whereIn('user_id', $crew)
@@ -154,7 +154,8 @@ class PatrolController extends Controller
                 ]);
             }
 
-            $result = $hub->postAction('pg', 'plan_enforcement_activity', [
+            // RoadSafe v2 — Keep the planner and leader separate. The first crew member leads the patrol.
+            $result = $hub->enforcementAction($request, 'plan_enforcement_activity', [
                 'activity_name' => $data['activity_type'].', '.$data['road'],
                 'activity_type' => $data['activity_type'],
                 'start_time' => Carbon::parse($data['start_time'])->toDateTimeString(),
@@ -184,7 +185,7 @@ class PatrolController extends Controller
         return redirect()->route('police.patrols.show', $activityId)
             ->with('success', "{$activityId} planned. The crew can see it on their dashboard.");
     }
-      
+
     public function show(string $activityId, HubApiService $hub): View
     {
         // Read activity details and related enforcement records through FastAPI.
@@ -265,7 +266,8 @@ class PatrolController extends Controller
         }
 
         try {
-            $result = $hub->postAction('pg', 'update_enforcement_activity_status', [
+            // RoadSafe v2 — Send the previous status and adjusted times so the Hub can reject stale updates.
+            $result = $hub->enforcementAction($request, 'update_enforcement_activity_status', [
                 'status' => $data['status'],
                 'start_time' => $startTime->toDateTimeString(),
                 'end_time' => $endTime->toDateTimeString(),
@@ -309,7 +311,8 @@ class PatrolController extends Controller
             ], 'crew');
         }
 
-        $result = $hub->postAction('pg', 'add_enforcement_crew', [
+        // RoadSafe v2 — officer_id is the new member. The signed-in officer performs the action.
+        $result = $hub->enforcementAction($request, 'add_enforcement_crew', [
             'officer_id' => $data['traffic_police_id'],
             'role' => $data['role'],
             'activity_id' => $activityId,
@@ -334,9 +337,10 @@ class PatrolController extends Controller
     return back()->with('success', "{$officer->full_name} joined the crew as {$data['role']}.");
 }
 
-    public function removeCrew(string $activityId, string $officerId, HubApiService $hub): RedirectResponse {
+    public function removeCrew(Request $request, string $activityId, string $officerId, HubApiService $hub): RedirectResponse {
     try {
-        $result = $hub->postAction('pg', 'remove_enforcement_crew', [
+        // RoadSafe v2 — The request identifies who removed the member named by the route.
+        $result = $hub->enforcementAction($request, 'remove_enforcement_crew', [
             'activity_id' => $activityId,
             'officer_id' => $officerId,
         ]);

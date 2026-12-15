@@ -86,7 +86,7 @@
             <section class="card" aria-labelledby="spots-heading">
                 <div class="card-head">
                     <h2 id="spots-heading">{{ $predicted->isNotEmpty() ? 'Highest predicted risk' : 'Most accidents, last 180 days' }}</h2>
-                    
+
                 </div>
                 @php($spots = $predicted->isNotEmpty() ? $predicted : $busiest)
                 @if ($busiestError && $spots->isEmpty())

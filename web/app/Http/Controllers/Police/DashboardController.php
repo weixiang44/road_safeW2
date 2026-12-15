@@ -54,14 +54,18 @@ class DashboardController extends Controller
         });
 
         try {
-    $patrolResponse = $hub->query('pg', 'dashboard_planned_patrols');
-
-    $patrols = collect($patrolResponse['rows'] ?? []);
-    $patrolsError = null;
-} catch (\Throwable $e) {
-    $patrols = collect();
-    $patrolsError = $e->getMessage();
-}
+            // RoadSafe v2 — Blade reads object properties. An invalid Hub reply should show an error instead of zero patrols.
+            $response = $hub->query('pg', 'dashboard_planned_patrols');
+            if (! ($response['ok'] ?? true) || ! is_array($response['rows'] ?? null)) {
+                throw new \RuntimeException('Invalid patrol response.');
+            }
+            $patrols = collect($response['rows'])->map(static fn ($row) => (object) $row);
+            $patrolsError = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $patrols = collect();
+            $patrolsError = 'Upcoming patrols are temporarily unavailable.';
+        }
 
         $patrolCount = $patrols->count();
         $patrols = $patrols->take(4);

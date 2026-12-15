@@ -1,6 +1,7 @@
 <?php
 namespace App\Services;
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
 class HubApiService
@@ -13,6 +14,30 @@ class HubApiService
                 'Accept' => 'application/json',
             ])
             ->timeout(15);
+    }
+
+    public function procedureContract(): bool
+    {
+        return config('enforcement.procedure_contract', false) === true;
+    }
+
+    public function enforcementAction(Request $request, string $name, array $params): array
+    {
+        $user = $request->user();
+        abort_unless($user && $user->roleKey() === 'police' && $user->account_status === 'Active', 403);
+        $actor = (string) $user->user_id;
+        abort_unless(trim($actor) !== '' && strlen($actor) <= 20, 403);
+
+        // RoadSafe v2 — Discard any supplied actor. Only send the authenticated ID when the Hub supports it.
+        unset($params['actor_id']);
+        if ($this->procedureContract()) {
+            $params['actor_id'] = $actor;
+            if ($name === 'record_violation_evidence') {
+                unset($params['violation_evidence_id']);
+            }
+        }
+
+        return $this->postAction('pg', $name, $params);
     }
 
     public function health()
