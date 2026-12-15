@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoadSafe Brand Sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root {
+    /* Brand (Melaka flag: blue, yellow, red, white) */
+    --rs-navy: #13294B;
+    --rs-navy-700: #1C3A66;
+    --rs-navy-600: #2E4468;
+    --rs-amber: #F2B705;
+    --rs-amber-100: #FEF5D6;
+    --rs-red: #B3261E;
+    --rs-red-100: #FBE7E5;
+
+    /* Semantic */
+    --color-primary: var(--rs-navy);
+    --color-on-primary: #FFFFFF;
+    --color-accent: var(--rs-amber);
+    --color-on-accent: #111827;
+    --color-danger: var(--rs-red);
+    --color-success: #15803D;
+    --color-success-100: #DCFCE7;
+    --color-info: #1D4ED8;
+    --color-info-100: #DBEAFE;
+    --color-warning-text: #8A5A00;
+
+    --color-bg: #F4F6F9;
+    --color-surface: #FFFFFF;
+    --color-text: #0F172A;
+    --color-text-muted: #5B6778;
+    --color-border: #E2E7EE;
+    --color-ring: #1D4ED8;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, .06), 0 1px 3px rgba(15, 23, 42, .04);
+
+    --font-head: "Lexend", "Segoe UI", sans-serif;
+    --font-body: "Source Sans 3", "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: 16px/1.55 var(--font-body);
+  }
+  h1, h2, h3 { font-family: var(--font-head); line-height: 1.2; margin: 0; }
+  h1 { font-size: 28px; font-weight: 700; }
+  h2 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  h3 { font-size: 15px; font-weight: 600; }
+  p { margin: 0; }
+  .muted { color: var(--color-text-muted); }
+  .tabular { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 3px solid var(--color-ring); outline-offset: 2px; }
+
+  .page { max-width: 1200px; margin: 0 auto; padding: 32px 16px 64px; }
+  .page-head { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: end; margin-bottom: 24px; }
+  .section { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 24px; margin-bottom: 20px; box-shadow: var(--shadow-card); }
+  .section > p.muted { margin-bottom: 20px; }
+  .grid { display: grid; gap: 16px; }
+
+  /* Logo */
+  .logos { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .logo-tile { border-radius: var(--radius-md); border: 1px solid var(--color-border); min-height: 150px; display: grid; place-items: center; padding: 24px; }
+  .logo-tile.dark { background: var(--rs-navy); border-color: var(--rs-navy); }
+  .logo-tile img { max-width: 100%; height: 64px; }
+  .logo-tile .mark { height: 88px; }
+  .caption { font-size: 13px; color: var(--color-text-muted); margin-top: 8px; }
+
+  /* Swatches */
+  .swatches { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .swatch { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+  .swatch .chip { height: 84px; display: flex; align-items: end; padding: 10px; font: 600 13px var(--font-head); }
+  .swatch .meta { padding: 10px 12px; font-size: 14px; }
+  .swatch .meta b { display: block; font-family: var(--font-head); font-weight: 600; }
+  .swatch code { font-size: 13px; color: var(--color-text-muted); }
+
+  /* Type */
+  .type-row { display: grid; grid-template-columns: 140px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid var(--color-border); align-items: baseline; }
+  .type-row:first-of-type { border-top: 0; }
+
+  /* Components */
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: var(--radius-sm); border: 1px solid transparent; font: 600 15px var(--font-body); cursor: pointer; transition: background-color .2s, border-color .2s, box-shadow .2s; }
+  .btn svg { width: 18px; height: 18px; }
+  .btn-primary { background: var(--color-primary); color: var(--color-on-primary); }
+  .btn-primary:hover { background: var(--rs-navy-700); }
+  .btn-accent { background: var(--color-accent); color: var(--color-on-accent); }
+  .btn-accent:hover { background: #DCA604; }
+  .btn-outline { background: var(--color-surface); color: var(--color-primary); border-color: #C5CEDB; }
+  .btn-outline:hover { border-color: var(--color-primary); }
+  .btn-danger { background: var(--color-danger); color: #FFFFFF; }
+  .btn-danger:hover { background: #962019; }
+
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font: 600 13px var(--font-body); white-space: nowrap; }
+  .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .b-pending { background: var(--rs-amber-100); color: var(--color-warning-text); }
+  .b-verified { background: var(--color-success-100); color: var(--color-success); }
+  .b-investigating { background: var(--color-info-100); color: var(--color-info); }
+  .b-closed { background: #EEF1F5; color: #475569; }
+  .b-rejected { background: var(--rs-red-100); color: var(--rs-red); }
+
+  .sev { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--font-body); padding: 3px 10px; border-radius: var(--radius-sm); border: 1px solid; }
+  .sev svg { width: 14px; height: 14px; }
+  .sev-low { color: #166534; border-color: #BBE5C8; background: #F0FDF4; }
+  .sev-med { color: var(--color-warning-text); border-color: #F5D77A; background: #FFFBEB; }
+  .sev-high { color: #9A3412; border-color: #F9C49A; background: #FFF7ED; }
+  .sev-crit { color: #FFFFFF; border-color: var(--rs-red); background: var(--rs-red); }
+
+  .field { display: grid; gap: 6px; min-width: 240px; flex: 1; }
+  .field label { font-weight: 600; font-size: 14px; }
+  .field input, .field select { min-height: 44px; border: 1px solid #C5CEDB; border-radius: var(--radius-sm); padding: 0 12px; font: 16px var(--font-body); background: var(--color-surface); color: var(--color-text); }
+  .field input:focus, .field select:focus { outline: 3px solid rgba(29, 78, 216, .25); border-color: var(--color-ring); }
+  .field .help { font-size: 13px; color: var(--color-text-muted); }
+
+  /* Dashboard preview (ECIFMS-style admin portal) */
+  .app { display: grid; grid-template-columns: 240px 1fr; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; background: var(--color-bg); min-height: 620px; }
+  .side { background: var(--rs-navy); color: #D5DEEB; padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .side img { height: 40px; margin: 0 6px 18px; align-self: start; }
+  .nav-label { font: 600 11px var(--font-head); letter-spacing: 1.5px; color: #8EA3C2; margin: 14px 10px 6px; }
+  .nav a { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--radius-sm); color: #D5DEEB; text-decoration: none; font-weight: 500; min-height: 42px; }
+  .nav a svg { width: 18px; height: 18px; }
+  .nav a:hover { background: rgba(255, 255, 255, .07); color: #FFFFFF; }
+  .nav a[aria-current="page"] { background: var(--rs-amber); color: var(--color-on-accent); font-weight: 600; }
+  .side .user { margin-top: auto; display: flex; gap: 10px; align-items: center; padding: 12px 8px 0; border-top: 1px solid rgba(255, 255, 255, .1); }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--rs-amber); color: var(--color-on-accent); display: grid; place-items: center; font: 700 14px var(--font-head); }
+  .side .user small { display: block; color: #8EA3C2; }
+
+  .main { padding: 20px 24px; min-width: 0; }
+  .topbar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .search { display: flex; align-items: center; gap: 8px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 0 12px; min-height: 40px; color: var(--color-text-muted); min-width: 220px; }
+  .search svg { width: 16px; height: 16px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+  .kpi { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 16px; box-shadow: var(--shadow-card); }
+  .kpi .top { display: flex; justify-content: space-between; align-items: center; color: var(--color-text-muted); font-size: 14px; font-weight: 600; }
+  .kpi .ico { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; }
+  .kpi .ico svg { width: 18px; height: 18px; }
+  .kpi .val { font: 700 28px var(--font-head); margin: 8px 0 2px; }
+  .kpi .trend { font-size: 13px; color: var(--color-text-muted); }
+  .two { grid-template-columns: minmax(0, 2.2fr) minmax(240px, 1fr); }
+  .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-card); overflow: hidden; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--color-border); }
+  .panel-head a { font-size: 14px; font-weight: 600; color: var(--color-info); text-decoration: none; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font: 600 12px var(--font-head); letter-spacing: .5px; color: var(--color-text-muted); text-transform: uppercase; padding: 10px 16px; background: #F8FAFC; white-space: nowrap; }
+  td { padding: 12px 16px; border-top: 1px solid var(--color-border); vertical-align: middle; }
+  td .id { font-weight: 700; color: var(--rs-navy); white-space: nowrap; }
+  td small { white-space: nowrap; }
+  td small { display: block; color: var(--color-text-muted); }
+  .icon-btn { width: 32px; height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: var(--color-surface); display: inline-grid; place-items: center; cursor: pointer; color: var(--rs-navy); }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .icon-btn:hover { border-color: var(--rs-navy); }
+
+  .risk { padding: 6px 16px 14px; }
+  .risk-item { padding: 10px 0; border-top: 1px solid var(--color-border); }
+  .risk-item:first-child { border-top: 0; }
+  .risk-item .line { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-bottom: 6px; }
+  .bar { height: 8px; border-radius: 99px; background: #EEF1F5; overflow: hidden; }
+  .bar span { display: block; height: 100%; border-radius: 99px; }
+  .sample-note { font-size: 13px; color: var(--color-text-muted); margin-top: 12px; }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .side { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .side img { margin: 0 12px 0 0; }
+    .nav-label, .side .user { display: none; }
+    .nav { display: flex; flex-wrap: wrap; gap: 4px; }
+    .two { grid-template-columns: 1fr; }
+    .type-row { grid-template-columns: 1fr; gap: 4px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="page-head">
+    <div>
+      <h1>RoadSafe Melaka: brand and UI direction</h1>
+      <p class="muted">Integrated Road Accident Management System · Workshop II Group 14</p>
+    </div>
+    <img src="logo.svg" alt="RoadSafe Melaka logo" height="52">
+  </header>
+
+  <section class="section" aria-labelledby="h-logo">
+    <h2 id="h-logo">Logo</h2>
+    <p class="muted">A shield for protection and authority, with a road narrowing to the horizon. The centre line uses the yellow of Melaka's flag and road markings.</p>
+    <div class="grid logos">
+      <div><div class="logo-tile"><img src="logo.svg" alt="Full logo on light background"></div><p class="caption">Primary, light backgrounds (logo.svg)</p></div>
+      <div><div class="logo-tile dark"><img src="logo-dark.svg" alt="Full logo on navy background"></div><p class="caption">Reversed, sidebar and navy surfaces (logo-dark.svg)</p></div>
+      <div><div class="logo-tile"><img class="mark" src="logo-mark.svg" alt="Shield mark only"></div><p class="caption">Mark only, favicon and app icon (logo-mark.svg)</p></div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-color">
+    <h2 id="h-color">Colour</h2>
+    <p class="muted">Taken from the Melaka state flag (blue, yellow, red, white). Navy carries the brand, amber marks the main action, and red is kept for danger and critical states.</p>
+    <div class="grid swatches">
+      <div class="swatch"><div class="chip" style="background:#13294B;color:#fff">Aa 14.5:1</div><div class="meta"><b>Melaka Navy</b><code>#13294B · primary</code></div></div>
+      <div class="swatch"><div class="chip" style="background:#F2B705;color:#111827">Aa 9.8:1</div><div class="meta"><b>Road Amber</b><code>#F2B705 · accent / CTA</code></div></div>
+      <div class="swatch"><div class="chip" style="background:#B3261E;color:#fff">Aa 6.5:1</div><div class="meta"><b>Signal Red</b><code>#B3261E · danger / critical</code></div></div>
+      <div class="swatch"><div class="chip" style="background:#15803D;color:#fff">Aa 5.0:1</div><div class="meta"><b>Verified Green</b><code>#15803D · success</code></div></div>
+      <div class="swatch"><div class="chip" style="background:#1D4ED8;color:#fff">Aa 6.7:1</div><div class="meta"><b>Info Blue</b><code>#1D4ED8 · info / links / focus</code></div></div>
+      <div class="swatch"><div class="chip" style="background:#F4F6F9;color:#5B6778">Aa 5.3:1</div><div class="meta"><b>Asphalt Mist</b><code>#F4F6F9 · page background</code></div></div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-type">
+    <h2 id="h-type">Typography</h2>
+    <p class="muted">Lexend for headings and numbers, Source Sans 3 for body text. Both were designed for readability, which suits a public-service tool.</p>
+    <div class="type-row"><span class="muted">Page title</span><span style="font:700 28px var(--font-head)">Accident Case Management</span></div>
+    <div class="type-row"><span class="muted">Section</span><span style="font:600 20px var(--font-head)">Pending verification</span></div>
+    <div class="type-row"><span class="muted">KPI number</span><span class="tabular" style="font:700 28px var(--font-head)">1,284</span></div>
+    <div class="type-row"><span class="muted">Body, 16px</span><span>Report submitted near Jalan Ayer Keroh. Two vehicles involved, no serious injuries reported.</span></div>
+  </section>
+
+  <section class="section" aria-labelledby="h-comp">
+    <h2 id="h-comp">Components</h2>
+    <p class="muted">The statuses follow the workflow in the DFD: report, then verification, then case, then investigation, then closed.</p>
+    <h3 style="margin-bottom:10px">Buttons</h3>
+    <div class="row" style="margin-bottom:20px">
+      <button class="btn btn-accent" type="button"><i data-lucide="siren" aria-hidden="true"></i>Report an accident</button>
+      <button class="btn btn-primary" type="button"><i data-lucide="badge-check" aria-hidden="true"></i>Verify report</button>
+      <button class="btn btn-outline" type="button"><i data-lucide="filter" aria-hidden="true"></i>Filters</button>
+      <button class="btn btn-danger" type="button"><i data-lucide="x-circle" aria-hidden="true"></i>Reject</button>
+    </div>
+    <h3 style="margin-bottom:10px">Report and case status</h3>
+    <div class="row" style="margin-bottom:20px">
+      <span class="badge b-pending">Pending</span>
+      <span class="badge b-verified">Verified</span>
+      <span class="badge b-investigating">Under investigation</span>
+      <span class="badge b-closed">Closed</span>
+      <span class="badge b-rejected">Rejected</span>
+    </div>
+    <h3 style="margin-bottom:10px">Hazard severity and AI risk level</h3>
+    <div class="row" style="margin-bottom:20px">
+      <span class="sev sev-low"><i data-lucide="shield-check" aria-hidden="true"></i>Low</span>
+      <span class="sev sev-med"><i data-lucide="alert-circle" aria-hidden="true"></i>Medium</span>
+      <span class="sev sev-high"><i data-lucide="alert-triangle" aria-hidden="true"></i>High</span>
+      <span class="sev sev-crit"><i data-lucide="octagon-alert" aria-hidden="true"></i>Critical</span>
+    </div>
+    <h3 style="margin-bottom:10px">Form fields</h3>
+    <div class="row">
+      <div class="field"><label for="f-loc">Accident location <span aria-hidden="true" style="color:var(--rs-red)">*</span></label><input id="f-loc" value="Jalan Ayer Keroh, Melaka Tengah" aria-describedby="f-loc-h"><span class="help" id="f-loc-h">Pin the spot on the map or type the road name.</span></div>
+      <div class="field"><label for="f-type">Report type</label><select id="f-type"><option>Vehicle collision</option><option>Motorcycle skid</option><option>Pedestrian</option></select></div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="h-dash">
+    <h2 id="h-dash">Dashboard layout (Traffic Police portal)</h2>
+    <p class="muted">Follows the ECIFMS admin portal: left sidebar, summary cards, then filterable tables. Each role gets the same frame with its own menu.</p>
+
+    <div class="app">
+      <aside class="side" aria-label="Portal navigation">
+        <img src="logo-dark.svg" alt="RoadSafe Melaka">
+        <p class="nav-label">OVERVIEW</p>
+        <nav class="nav">
+          <a href="#" aria-current="page"><i data-lucide="layout-dashboard" aria-hidden="true"></i>Dashboard</a>
+          <a href="#"><i data-lucide="file-warning" aria-hidden="true"></i>Accident Reports</a>
+          <a href="#"><i data-lucide="folder-search" aria-hidden="true"></i>Accident Cases</a>
+          <a href="#"><i data-lucide="map" aria-hidden="true"></i>Hotspot Map</a>
+        </nav>
+        <p class="nav-label">OPERATIONS</p>
+        <nav class="nav">
+          <a href="#"><i data-lucide="calendar-clock" aria-hidden="true"></i>Patrol Planning</a>
+          <a href="#"><i data-lucide="ticket" aria-hidden="true"></i>Violations</a>
+        </nav>
+        <div class="user"><span class="avatar" aria-hidden="true">AR</span><span>Insp. Aiman Rashid<small>Traffic Police</small></span></div>
+      </aside>
+
+      <div class="main">
+        <div class="topbar">
+          <div>
+            <h2>Dashboard</h2>
+            <p class="muted" style="font-size:14px">Melaka · Thursday, 5 November 2026</p>
+          </div>
+          <div class="row">
+            <div class="search"><i data-lucide="search" aria-hidden="true"></i>Search reports, cases, plates</div>
+            <button class="btn btn-accent" type="button" style="min-height:40px"><i data-lucide="plus" aria-hidden="true"></i>New patrol</button>
+          </div>
+        </div>
+
+        <div class="grid kpis">
+          <div class="kpi"><div class="top">Pending reports<span class="ico" style="background:var(--rs-amber-100);color:var(--color-warning-text)"><i data-lucide="inbox" aria-hidden="true"></i></span></div><div class="val tabular">12</div><div class="trend">4 submitted today</div></div>
+          <div class="kpi"><div class="top">Open cases<span class="ico" style="background:var(--color-info-100);color:var(--color-info)"><i data-lucide="folder-open" aria-hidden="true"></i></span></div><div class="val tabular">28</div><div class="trend">6 awaiting evidence</div></div>
+          <div class="kpi"><div class="top">Patrols this week<span class="ico" style="background:var(--color-success-100);color:var(--color-success)"><i data-lucide="car" aria-hidden="true"></i></span></div><div class="val tabular">9</div><div class="trend">3 in progress</div></div>
+          <div class="kpi"><div class="top">High-risk zones<span class="ico" style="background:var(--rs-red-100);color:var(--rs-red)"><i data-lucide="flame" aria-hidden="true"></i></span></div><div class="val tabular">4</div><div class="trend">From AI recurrence model</div></div>
+        </div>
+
+        <div class="grid two">
+          <div class="panel">
+            <div class="panel-head"><h3>Reports awaiting verification</h3><a href="#">View all</a></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Report</th><th scope="col">Location</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col"><span class="sr-only" style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+                <tbody>
+                  <tr><td><span class="id">RPT-1042</span><small>05 Nov, 08:14</small></td><td>Jalan Ayer Keroh<small>Melaka Tengah</small></td><td>Vehicle collision</td><td><span class="badge b-pending">Pending</span></td><td><button class="icon-btn" type="button" aria-label="Open RPT-1042"><i data-lucide="chevron-right" aria-hidden="true"></i></button></td></tr>
+                  <tr><td><span class="id">RPT-1041</span><small>05 Nov, 07:52</small></td><td>Lebuh AMJ, Batu Berendam<small>Melaka Tengah</small></td><td>Motorcycle skid</td><td><span class="badge b-pending">Pending</span></td><td><button class="icon-btn" type="button" aria-label="Open RPT-1041"><i data-lucide="chevron-right" aria-hidden="true"></i></button></td></tr>
+                  <tr><td><span class="id">RPT-1039</span><small>04 Nov, 21:30</small></td><td>Jalan Alor Gajah–Lendu<small>Alor Gajah</small></td><td>Pedestrian</td><td><span class="badge b-verified">Verified</span></td><td><button class="icon-btn" type="button" aria-label="Open RPT-1039"><i data-lucide="chevron-right" aria-hidden="true"></i></button></td></tr>
+                  <tr><td><span class="id">RPT-1036</span><small>04 Nov, 17:05</small></td><td>Jalan Jasin–Bemban<small>Jasin</small></td><td>Vehicle collision</td><td><span class="badge b-investigating">Under investigation</span></td><td><button class="icon-btn" type="button" aria-label="Open RPT-1036"><i data-lucide="chevron-right" aria-hidden="true"></i></button></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h3>Predicted recurrence risk</h3><span class="sev sev-crit" style="font-size:12px">AI</span></div>
+            <div class="risk">
+              <div class="risk-item"><div class="line"><span>Jalan Ayer Keroh</span><b class="tabular">82%</b></div><div class="bar"><span style="width:82%;background:var(--rs-red)"></span></div></div>
+              <div class="risk-item"><div class="line"><span>Lebuh AMJ</span><b class="tabular">71%</b></div><div class="bar"><span style="width:71%;background:#C2410C"></span></div></div>
+              <div class="risk-item"><div class="line"><span>Jalan Tun Kudu</span><b class="tabular">54%</b></div><div class="bar"><span style="width:54%;background:var(--rs-amber)"></span></div></div>
+              <div class="risk-item"><div class="line"><span>Jalan Jasin–Bemban</span><b class="tabular">33%</b></div><div class="bar"><span style="width:33%;background:var(--color-success)"></span></div></div>
+            </div>
+          </div>
+        </div>
+        <p class="sample-note">Sample data for layout only.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  if (window.lucide) lucide.createIcons();
+</script>
+</body>
+</html>

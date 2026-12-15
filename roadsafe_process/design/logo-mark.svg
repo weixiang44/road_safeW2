@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RoadSafe">
+  <defs>
+    <clipPath id="rs-shield">
+      <path d="M32 4 56 12v18c0 15-10 25-24 30C18 55 8 45 8 30V12Z"/>
+    </clipPath>
+  </defs>
+  <path d="M32 4 56 12v18c0 15-10 25-24 30C18 55 8 45 8 30V12Z" fill="#13294B"/>
+  <g clip-path="url(#rs-shield)">
+    <path d="M12 64h40L34.5 15h-5Z" fill="#2E4468"/>
+    <path d="M12 64 29.5 15M52 64 34.5 15" stroke="#FFFFFF" stroke-width="1.6" fill="none"/>
+    <rect x="30" y="46" width="4" height="10" rx="1" fill="#F2B705"/>
+    <rect x="30.6" y="33" width="2.8" height="7" rx="0.8" fill="#F2B705"/>
+    <rect x="31.1" y="22.5" width="1.8" height="5" rx="0.6" fill="#F2B705"/>
+  </g>
+</svg>
