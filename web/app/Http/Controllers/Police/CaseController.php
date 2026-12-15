@@ -39,170 +39,196 @@ class CaseController extends Controller
     /** Evidence types that are video recordings; only the public reporter uploads video. */
     public const VIDEO_TYPES = ['CCTV footage', 'Dashcam footage', 'Video'];
 
-    public function index(Request $request): View
-    {
-        $user = $request->user();
-        $status = $request->query('status', 'active');
-        $search = trim((string) $request->query('q', ''));
+  public function index(Request $request): View
+{
+    $user = $request->user();
+    $status = $request->query('status', 'active');
+    $search = trim((string) $request->query('q', ''));
 
-        [$data, $error] = Databases::attempt('cases', function ($db) use ($user, $status, $search) {
-            $query = $db->table('ACCIDENT_CASE as c')
-                ->join('CASE_STATUS_LOOKUP as s', 's.case_status_id', '=', 'c.case_status_id')
-                ->select(['c.case_id', 'c.case_name', 'c.created_date', 'c.updated_date', 'c.closed_date', 'c.location_id', 's.case_status_name']);
+    [$data, $error] = Databases::attempt('cases', function ($db) use ($user, $status, $search) {
+        $query = $db->table('vw_accident_case_summary as c');
 
-            $query->whereIn('c.case_id', $db->table('CASE_ASSIGNMENT')
-                ->where('officer_id', $user->user_id)->whereIn('assignment_status', ['Active', 'Completed'])->select('case_id'));
-            if ($status === 'active') {
-                $query->where('c.case_status_id', '<>', self::CLOSED);
-            } elseif ($status !== 'all') {
-                $query->where('c.case_status_id', $status);
-            }
-            if ($search !== '') {
-                $query->where(fn ($q) => $q->where('c.case_id', 'like', "%{$search}%")->orWhere('c.case_name', 'like', "%{$search}%"));
-            }
+        $assignedCases = $db->table('CASE_ASSIGNMENT')
+            ->where('officer_id', $user->user_id)
+            ->whereIn('assignment_status', ['Active', 'Completed'])
+            ->select('case_id');
 
-            $cases = $query->orderByDesc('c.updated_date')->paginate(15)->withQueryString();
+        $query->whereIn('c.case_id', $assignedCases);
 
-            $leads = $db->table('CASE_ASSIGNMENT')
-                ->whereIn('case_id', $cases->pluck('case_id'))
-                ->where('role_in_case', 'Lead Investigator')
-                ->orderByDesc('assigned_date')
-                ->get(['case_id', 'officer_id'])
-                ->unique('case_id')
-                ->pluck('officer_id', 'case_id');
+        if ($status === 'active') {
+            $query->where('c.case_status_id', '<>', self::CLOSED);
+        } elseif ($status !== 'all') {
+            $query->where('c.case_status_id', $status);
+        }
 
-            return [
-                'cases' => $cases,
-                'leads' => $leads,
-                'statuses' => $db->table('CASE_STATUS_LOOKUP')->orderBy('case_status_id')->pluck('case_status_name', 'case_status_id'),
-            ];
-        });
+        if ($search !== '') {
+            $query->where(fn ($q) => $q
+                ->where('c.case_id', 'like', "%{$search}%")
+                ->orWhere('c.case_name', 'like', "%{$search}%"));
+        }
 
-        // Location names are in the Report database (SQL Server); officer names in the User database.
-        $locationIds = $data ? $data['cases']->pluck('location_id') : collect();
-        [$locations] = $locationIds->isEmpty() ? [collect()] : Databases::attempt('reports', fn ($db) => $db->table('ACCIDENT_LOCATION')
-            ->whereIn('location_id', $locationIds)->pluck('location_description', 'location_id'), collect());
-        $officers = People::names($data ? $data['leads']->values() : []);
+        $cases = $query->orderByDesc('c.updated_date')
+            ->paginate(15)
+            ->withQueryString();
 
-        return view('police.cases.index', compact('data', 'error', 'status', 'search', 'locations', 'officers'));
-    }
+        $leads = $db->table('CASE_ASSIGNMENT')
+            ->whereIn('case_id', $cases->pluck('case_id'))
+            ->where('role_in_case', 'Lead Investigator')
+            ->orderByDesc('assigned_date')
+            ->get(['case_id', 'officer_id'])
+            ->unique('case_id')
+            ->pluck('officer_id', 'case_id');
+
+        return [
+            'cases' => $cases,
+            'leads' => $leads,
+            'statuses' => $db->table('CASE_STATUS_LOOKUP')
+                ->orderBy('case_status_id')
+                ->pluck('case_status_name', 'case_status_id'),
+        ];
+    });
+
+    $locationIds = $data ? $data['cases']->pluck('location_id') : collect();
+
+    [$locations] = $locationIds->isEmpty()
+        ? [collect()]
+        : Databases::attempt('reports', fn ($db) => $db->table('ACCIDENT_LOCATION')
+            ->whereIn('location_id', $locationIds)
+            ->pluck('location_description', 'location_id'), collect());
+
+    $officers = People::names($data ? $data['leads']->values() : []);
+
+    return view('police.cases.index', compact(
+        'data', 'error', 'status', 'search', 'locations', 'officers'
+    ));
+}
 
     public function show(string $caseId, HubApiService $hub): View
-    {
-        $db = DB::connection('cases');
-        $case = $db->table('ACCIDENT_CASE as c')
-            ->join('CASE_STATUS_LOOKUP as s', 's.case_status_id', '=', 'c.case_status_id')
-            ->where('c.case_id', $caseId)
-            ->first(['c.*', 's.case_status_name']);
-        abort_if(! $case, 404, "Case {$caseId} does not exist.");
-        $this->requireOfficerOnCase($db, $caseId);
+{
+    $db = DB::connection('cases');
 
-        $assignments = $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->orderBy('assigned_date')->get();
-        $logs = $db->table('INVESTIGATION_LOG')->where('case_id', $caseId)->orderByDesc('log_date')->get();
-        $evidence = $db->table('CASE_EVIDENCE as e')
-            ->join('CASE_EVIDENCE_TYPE_LOOKUP as t', 't.evidence_type_id', '=', 'e.evidence_type_id')
-            ->where('e.case_id', $caseId)->orderBy('e.upload_date')->get(['e.*', 't.type_name']);
-        $vehicles = $db->table('INVOLVED_VEHICLE as v')
-            ->join('VEHICLE_TYPE_LOOKUP as t', 't.vehicle_type_id', '=', 'v.vehicle_type_id')
-            ->where('v.case_id', $caseId)->orderBy('v.vehicle_plate_number_id')->get(['v.*', 't.vehicle_type_name']);
-        $people = $db->table('INVOLVED_PERSON as p')
-            ->join('PERSON_ROLE_LOOKUP as r', 'r.person_role_id', '=', 'p.person_role_id')
-            ->join('INJURY_STATUS_LOOKUP as i', 'i.injury_status_id', '=', 'p.injury_status_id')
-            ->join('LEGAL_STATUS_LOOKUP as l', 'l.legal_status_id', '=', 'p.legal_status_id')
-            ->where('p.case_id', $caseId)->orderBy('p.identity_id')
-            ->get(['p.*', 'r.role_name', 'i.injury_status_name', 'l.legal_status_name']);
-        $statements = $db->table('CASE_STATEMENT as st')
-            ->join('INVOLVED_PERSON as p', 'p.identity_id', '=', 'st.identity_id')
-            ->where('p.case_id', $caseId)->orderBy('st.recorded_date')->get(['st.*', 'p.full_name']);
+    $case = $db->table('vw_accident_case_summary')
+        ->where('case_id', $caseId)
+        ->first();
 
-        $lookups = [
-            'statuses' => $db->table('CASE_STATUS_LOOKUP')->orderBy('case_status_id')->pluck('case_status_name', 'case_status_id'),
-            'evidenceTypes' => $db->table('CASE_EVIDENCE_TYPE_LOOKUP')->whereNotIn('type_name', self::VIDEO_TYPES)
-                ->orderBy('evidence_type_id')->pluck('type_name', 'evidence_type_id'),
-            'vehicleTypes' => $db->table('VEHICLE_TYPE_LOOKUP')->orderBy('vehicle_type_id')->pluck('vehicle_type_name', 'vehicle_type_id'),
-            'legalStatuses' => $db->table('LEGAL_STATUS_LOOKUP')->orderBy('legal_status_id')->pluck('legal_status_name', 'legal_status_id'),
-            'injuryStatuses' => $db->table('INJURY_STATUS_LOOKUP')->orderBy('injury_status_id')->pluck('injury_status_name', 'injury_status_id'),
-            'personRoles' => $db->table('PERSON_ROLE_LOOKUP')->orderBy('person_role_id')->pluck('role_name', 'person_role_id'),
-        ];
+    abort_if(! $case, 404, "Case {$caseId} does not exist.");
+    $this->requireOfficerOnCase($db, $caseId);
 
-        // The original public report and its location (SQL Server via FastAPI).
-        try {
-            $originResponse = $hub->query('mssql', 'case_origin_report', [
-                'location_id' => $case->location_id,
-            ]);
+    $assignments = $db->table('CASE_ASSIGNMENT')
+        ->where('case_id', $caseId)->orderBy('assigned_date')->get();
 
-            $originRow = $originResponse['rows'][0] ?? null;
-            $origin = $originRow ? (object) $originRow : null;
-            $originError = null;
-        } catch (\Throwable $e) {
-            report($e);
-            $origin = null;
-            $originError = 'Accident reports cannot be loaded right now.';
-        }
+    $logs = $db->table('INVESTIGATION_LOG')
+        ->where('case_id', $caseId)->orderByDesc('log_date')->get();
 
-        // Road inspections for this case (PostgreSQL via FastAPI).
-        try {
-            $inspectionResponse = $hub->query('pg2', 'case_inspections', [
-                'case_id' => $caseId,
-            ]);
+    $evidence = $db->table('vw_case_evidence_details')
+        ->where('case_id', $caseId)->orderBy('upload_date')->get();
 
-            $inspections = collect($inspectionResponse['rows'] ?? [])
-                ->map(fn ($row) => (object) $row);
+    $vehicles = $db->table('vw_case_vehicle_details')
+        ->where('case_id', $caseId)->orderBy('vehicle_plate_number_id')->get();
 
-            $inspectionsError = null;
-        } catch (\Throwable $e) {
-            report($e);
-            $inspections = collect();
-            $inspectionsError = 'Road inspections cannot be loaded right now.';
-        }
+    $people = $db->table('vw_case_involved_person_details')
+        ->where('case_id', $caseId)->orderBy('identity_id')->get();
 
-        // Traffic violations recorded against this case (PostgreSQL via FastAPI).
-        try {
-            $violationResponse = $hub->query('pg', 'traffic_violations_by_case', [
-                'case_id' => $caseId,
-            ]);
+    $statements = $db->table('vw_case_statement_details')
+        ->where('case_id', $caseId)->orderBy('recorded_date')->get();
 
-            $violations = collect($violationResponse['rows'] ?? [])
-                ->map(fn ($row) => (object) $row);
+    $lookups = [
+        'statuses' => $db->table('CASE_STATUS_LOOKUP')
+            ->orderBy('case_status_id')->pluck('case_status_name', 'case_status_id'),
+        'evidenceTypes' => $db->table('CASE_EVIDENCE_TYPE_LOOKUP')
+            ->whereNotIn('type_name', self::VIDEO_TYPES)
+            ->orderBy('evidence_type_id')->pluck('type_name', 'evidence_type_id'),
+        'vehicleTypes' => $db->table('VEHICLE_TYPE_LOOKUP')
+            ->orderBy('vehicle_type_id')->pluck('vehicle_type_name', 'vehicle_type_id'),
+        'legalStatuses' => $db->table('LEGAL_STATUS_LOOKUP')
+            ->orderBy('legal_status_id')->pluck('legal_status_name', 'legal_status_id'),
+        'injuryStatuses' => $db->table('INJURY_STATUS_LOOKUP')
+            ->orderBy('injury_status_id')->pluck('injury_status_name', 'injury_status_id'),
+        'personRoles' => $db->table('PERSON_ROLE_LOOKUP')
+            ->orderBy('person_role_id')->pluck('role_name', 'person_role_id'),
+    ];
 
-            $violationsError = null;
-        } catch (\Throwable $e) {
-            report($e);
-            $violations = collect();
-            $violationsError = 'Traffic violations cannot be loaded right now.';
-        }
+    try {
+        $originResponse = $hub->query('mssql', 'case_origin_report', [
+            'location_id' => $case->location_id,
+        ]);
 
-        // Violation types for the dropdown.
-        try {
-            $typeResponse = $hub->query('pg', 'violation_type_list');
-
-            $violationTypes = collect($typeResponse['rows'] ?? [])
-                ->pluck('violation_name', 'violation_type_id');
-        } catch (\Throwable $e) {
-            report($e);
-            $violationTypes = collect();
-        }
-
-        Referrals::attach($inspections);
-
-        $names = People::names(collect()
-            ->merge($assignments->pluck('officer_id'))->merge($logs->pluck('officer_id'))
-            ->merge($evidence->pluck('officer_id'))->merge($statements->pluck('officer_id'))
-            ->merge($inspections->pluck('inspector_id'))->merge($inspections->pluck('requested_by'))->filter());
-
-        $assignedIds = $assignments->where('assignment_status', 'Active')->pluck('officer_id');
-        [$availableOfficers] = Databases::attempt('users', fn ($u) => $u->table('USERS')
-            ->where('role_id', User::ROLE_POLICE)->where('account_status', 'Active')
-            ->whereNotIn('user_id', $assignedIds)->orderBy('full_name')->pluck('full_name', 'user_id'), collect());
-
-        $personNames = $people->pluck('full_name', 'identity_id');
-
-        return view('police.cases.show', compact(
-            'case', 'assignments', 'logs', 'evidence', 'vehicles', 'people', 'statements', 'lookups',
-            'origin', 'originError', 'inspections', 'inspectionsError', 'violations', 'violationsError', 'violationTypes',
-            'names', 'availableOfficers', 'personNames',
-        ));
+        $originRow = $originResponse['rows'][0] ?? null;
+        $origin = $originRow ? (object) $originRow : null;
+        $originError = null;
+    } catch (\Throwable $e) {
+        report($e);
+        $origin = null;
+        $originError = 'Accident reports cannot be loaded right now.';
     }
+
+    try {
+        $inspectionResponse = $hub->query('pg2', 'case_inspections', [
+            'case_id' => $caseId,
+        ]);
+
+        $inspections = collect($inspectionResponse['rows'] ?? [])
+            ->map(fn ($row) => (object) $row);
+        $inspectionsError = null;
+    } catch (\Throwable $e) {
+        report($e);
+        $inspections = collect();
+        $inspectionsError = 'Road inspections cannot be loaded right now.';
+    }
+
+    try {
+        $violationResponse = $hub->query('pg', 'traffic_violations_by_case', [
+            'case_id' => $caseId,
+        ]);
+
+        $violations = collect($violationResponse['rows'] ?? [])
+            ->map(fn ($row) => (object) $row);
+        $violationsError = null;
+    } catch (\Throwable $e) {
+        report($e);
+        $violations = collect();
+        $violationsError = 'Traffic violations cannot be loaded right now.';
+    }
+
+    try {
+        $typeResponse = $hub->query('pg', 'violation_type_list');
+
+        $violationTypes = collect($typeResponse['rows'] ?? [])
+            ->pluck('violation_name', 'violation_type_id');
+    } catch (\Throwable $e) {
+        report($e);
+        $violationTypes = collect();
+    }
+
+    Referrals::attach($inspections);
+
+    $names = People::names(collect()
+        ->merge($assignments->pluck('officer_id'))
+        ->merge($logs->pluck('officer_id'))
+        ->merge($evidence->pluck('officer_id'))
+        ->merge($statements->pluck('officer_id'))
+        ->merge($inspections->pluck('inspector_id'))
+        ->merge($inspections->pluck('requested_by'))
+        ->filter());
+
+    $assignedIds = $assignments->where('assignment_status', 'Active')->pluck('officer_id');
+
+    [$availableOfficers] = Databases::attempt('users', fn ($db) => $db->table('USERS')
+        ->where('role_id', User::ROLE_POLICE)
+        ->where('account_status', 'Active')
+        ->whereNotIn('user_id', $assignedIds)
+        ->orderBy('full_name')
+        ->pluck('full_name', 'user_id'), collect());
+
+    $personNames = $people->pluck('full_name', 'identity_id');
+
+    return view('police.cases.show', compact(
+        'case', 'assignments', 'logs', 'evidence', 'vehicles', 'people',
+        'statements', 'lookups', 'origin', 'originError', 'inspections',
+        'inspectionsError', 'violations', 'violationsError', 'violationTypes',
+        'names', 'availableOfficers', 'personNames',
+    ));
+}
 
 public function updateStatus(Request $request, string $caseId): RedirectResponse
 {
@@ -902,15 +928,23 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
 }
 
     public function statementFile(string $caseId, string $statementId): StreamedResponse
-    {
-        $this->requireOfficerOnCase(DB::connection('cases'), $caseId);
-        $item = DB::connection('cases')->table('CASE_STATEMENT as st')
-            ->join('INVOLVED_PERSON as p', 'p.identity_id', '=', 'st.identity_id')
-            ->where('p.case_id', $caseId)->where('st.case_statement_id', $statementId)->first(['st.file_path']);
-        abort_if(! $item || ! Storage::disk('local')->exists($item->file_path), 404, 'This statement file is not on this server.');
+{
+    $db = DB::connection('cases');
+    $this->requireOfficerOnCase($db, $caseId);
 
-        return Storage::disk('local')->response($item->file_path);
-    }
+    $item = $db->table('vw_case_statement_details')
+        ->where('case_id', $caseId)
+        ->where('case_statement_id', $statementId)
+        ->first(['file_path']);
+
+    abort_if(
+        ! $item || ! Storage::disk('local')->exists($item->file_path),
+        404,
+        'This statement file is not on this server.'
+    );
+
+    return Storage::disk('local')->response($item->file_path);
+}
 
     private function findCase(ConnectionInterface $db, string $caseId): object
     {
