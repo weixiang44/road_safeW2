@@ -47,35 +47,27 @@ class HotspotController extends Controller
     {
         [$zones, $zonesError] = self::zones();
 
-        try {
-    $accidentResponse = $hub->query('mssql', 'dashboard_verified_accidents');
+        [$accidents, $accidentsError] = self::markerLayer($hub, 'mssql', 'dashboard_verified_accidents',
+            static fn ($a) => [
+                'title' => "{$a->report_id}: {$a->report_type}",
+                'detail' => $a->location_description.', '.Carbon::parse($a->date_submitted)->format('j M Y'),
+            ]);
+        [$hazards, $hazardsError] = self::markerLayer($hub, 'pg2', 'dashboard_open_hazards',
+            static fn ($h) => [
+                'title' => "{$h->hazard_id}: {$h->hazard_type}",
+                'detail' => "{$h->severity_level} severity, repair not finished",
+            ]);
 
-    $accidents = collect($accidentResponse['rows'] ?? [])
-        ->map(fn ($row) => (object) $row);
-
-    $accidentsError = null;
-} catch (\Throwable $e) {
-    $accidents = collect();
-    $accidentsError = $e->getMessage();
-}
-        // Hazards with a repair still open (PostgreSQL: lowercase table names).
-        try {
-    $hazardResponse = $hub->query('pg2', 'dashboard_open_hazards');
-
-    $hazards = collect($hazardResponse['rows'] ?? [])
-        ->map(fn ($row) => (object) $row);
-
-    $hazardsError = null;
-} catch (\Throwable $e) {
-    $hazards = collect();
-    $hazardsError = $e->getMessage();
-}
         if ($role === 'inspector') {
-    [$planned, $plannedError, $unplotted] = self::scheduledInspections($hub);
-} else {
-    [$planned, $plannedError] = self::plannedPatrols($hub);
-    $unplotted = 0;
-}
+            [$planned, $plannedError, $unplotted] = self::scheduledInspections($hub);
+        } else {
+            [$planned, $plannedError] = self::markerLayer($hub, 'pg', 'dashboard_planned_patrols',
+                static fn ($p) => [
+                    'title' => "{$p->activity_id}: {$p->activity_name}",
+                    'detail' => $p->status.', '.Carbon::parse($p->start_time)->format('D j M, g:i a'),
+                ]);
+            $unplotted = 0;
+        }
         $plannedLabel = $role === 'inspector' ? 'Scheduled inspections' : 'Planned patrols';
 
         return [
@@ -91,39 +83,36 @@ class HotspotController extends Controller
             'mapData' => [
                 'zones' => self::zoneMarkers($zones),
                 'plannedLabel' => $plannedLabel,
-                'accidents' => $accidents->map(fn ($a) => [
-                    'lat' => (float) $a->latitude, 'lng' => (float) $a->longitude,
-                    'title' => "{$a->report_id}: {$a->report_type}",
-                    'detail' => $a->location_description.', '.Carbon::parse($a->date_submitted)->format('j M Y'),
-                ])->values(),
-                'hazards' => $hazards->map(fn ($h) => [
-                    'lat' => (float) $h->latitude, 'lng' => (float) $h->longitude,
-                    'title' => "{$h->hazard_id}: {$h->hazard_type}",
-                    'detail' => "{$h->severity_level} severity, repair not finished",
-                ])->values(),
+                'accidents' => $accidents->values(),
+                'hazards' => $hazards->values(),
                 'planned' => $planned->values(),
             ],
         ];
     }
 
-    private static function plannedPatrols(HubApiService $hub): array
+    private static function markerLayer(HubApiService $hub, string $source, string $query, callable $describe): array
     {
         try {
-    $patrolResponse = $hub->query('pg', 'dashboard_planned_patrols');
+            $response = $hub->query($source, $query);
+            if (! ($response['ok'] ?? true) || ! is_array($response['rows'] ?? null)) {
+                throw new \UnexpectedValueException("Invalid response for $query.");
+            }
 
-    $patrols = collect($patrolResponse['rows'] ?? [])
-        ->map(fn ($row) => (object) $row);
+            $markers = collect($response['rows'])->map(static function ($row) use ($describe) {
+                $p = (object) $row;
+                if (! is_numeric($p->latitude ?? null) || ! is_numeric($p->longitude ?? null)) {
+                    throw new \UnexpectedValueException('Missing map coordinates.');
+                }
 
-    $error = null;
-} catch (\Throwable $e) {
-    $patrols = collect();
-    $error = $e->getMessage();
-}
-        return [$patrols->map(fn ($p) => [
-            'lat' => (float) $p->latitude, 'lng' => (float) $p->longitude,
-            'title' => "{$p->activity_id}: {$p->activity_name}",
-            'detail' => $p->status.', '.Carbon::parse($p->start_time)->format('D j M, g:i a'),
-        ]), $error];
+                return ['lat' => (float) $p->latitude, 'lng' => (float) $p->longitude] + $describe($p);
+            });
+
+            return [$markers, null];
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [collect(), 'Map data is temporarily unavailable.'];
+        }
     }
 
     /**

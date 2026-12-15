@@ -59,7 +59,17 @@ class DashboardController extends Controller
             if (! ($response['ok'] ?? true) || ! is_array($response['rows'] ?? null)) {
                 throw new \RuntimeException('Invalid patrol response.');
             }
-            $patrols = collect($response['rows'])->map(static fn ($row) => (object) $row);
+            $patrols = collect($response['rows'])->map(static function ($row) {
+                $patrol = (object) $row;
+                foreach (['activity_id', 'activity_name', 'status', 'start_time', 'assigned_by_traffic_police_id'] as $field) {
+                    if (! is_string($patrol->$field ?? null) || trim($patrol->$field) === '') {
+                        throw new \UnexpectedValueException("Invalid patrol field: $field");
+                    }
+                }
+                $patrol->start_time = \Illuminate\Support\Carbon::parse($patrol->start_time);
+
+                return $patrol;
+            });
             $patrolsError = null;
         } catch (\Throwable $e) {
             report($e);

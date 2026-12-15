@@ -48,13 +48,15 @@
                 @elseif ($patrols->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">Nothing planned for the next 14 days.</p>
                 @else
+                    @php($plannerNames = collect($planners))
                     <ul class="row-list">
-                        @foreach ($patrols as $patrol)
+                        @foreach ($patrols as $row)
+                            @php($patrol = (object) $row)
                             <li>
                                 <span class="min-w-0">
                                     <span class="block truncate font-semibold">{{ $patrol->activity_name }}</span>
                                     <span class="block text-xs text-rs-muted">{{ Carbon::parse($patrol->start_time)->format('D j M, g:i a') }}
-                                        · {{ $planners[$patrol->assigned_by_traffic_police_id] ?? $patrol->assigned_by_traffic_police_id }}</span>
+                                        · {{ $plannerNames->get($patrol->assigned_by_traffic_police_id) ?? $patrol->assigned_by_traffic_police_id }}</span>
                                 </span>
                                 <span class="flex shrink-0 items-center gap-2">
                                     <x-status-badge :status="$patrol->status" />
