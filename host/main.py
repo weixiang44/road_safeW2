@@ -22,6 +22,7 @@ All /api/... endpoints need header:  X-API-Key: <API_KEY from .env>
 import datetime
 import decimal
 import hmac
+import json
 import os
 import time
 import uuid
@@ -287,15 +288,15 @@ def federated(name: str, request: Request, sources: str = ""):
 
 @app.get("/api/{source}/query/{name}", tags=["live query"], dependencies=[Depends(require_key)])
 def query(name: str, request: Request, source: str = Depends(require_source)):
-        
+
     """One SELECT on one database. Extra URL parameters fill the '?' in queries.py."""
     print("DEBUG QUERY:", name, dict(request.query_params))
-    
+
     res = run_select(source, name, dict(request.query_params))
 
     if not res["ok"]:
         raise HTTPException(502 if "not defined" not in res["error"] else 404, res["error"])
-    
+
     return res
 
 @app.get("/api/{source}/backup", tags=["backup"], dependencies=[Depends(require_key)])
@@ -303,31 +304,96 @@ def backup(source: str = Depends(require_source)):
     """Export all records from approved tables for one database."""
     return run_backup(source)
 
+# RoadSafe DB5 — validate the acting officer and handle PostgreSQL CALL results.
+def bind_enforcement(spec, data):
+    # The shared API key authenticates the calling application, not the officer.
+    actor = data.get("actor_id")
+    if not isinstance(actor, str) or not actor.strip() or len(actor) > 20:
+        raise HTTPException(400, "Authenticated actor_id required")
+    for key in ("planner_id", "recorded_by_traffic_police_id"):
+        if data.get(key, actor) != actor:
+            raise HTTPException(400, "Officer mismatch")
+    if data.get("check_violation_id", data.get("violation_id")) != data.get("violation_id"):
+        raise HTTPException(400, "Violation mismatch")
+    if data.get("outcome_status", "Pending") != "Pending":
+        raise HTTPException(400, "Expected Pending")
+    values = pick_params(spec, data)
+    for i, field in enumerate(spec["params"]):
+        if field in ("description_json", "crew_json"):
+            try:
+                value = json.loads(values[i])
+            except (ValueError, TypeError):
+                raise HTTPException(400, "Invalid " + field) from None
+            if field == "crew_json":
+                if not isinstance(value, list) or not value or not all(
+                    isinstance(x, str) and x.strip() and len(x) <= 20 for x in value
+                ) or len(set(value)) != len(value):
+                    raise HTTPException(400, "Expected distinct crew IDs")
+            elif value is not None and not isinstance(value, str):
+                raise HTTPException(400, "Expected text or null")
+            values[i] = value
+        elif isinstance(values[i], (dict, list, bool)):
+            raise HTTPException(400, "Invalid " + field)
+    return values
+
+
+def execute_enforcement(conn, spec, params, name, driver_sql):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL TIME ZONE 'Asia/Kuala_Lumpur'")
+            cur.execute(driver_sql, params)
+            if cur.description:
+                result = cur.fetchone()[0]
+                if not isinstance(result, str) or not result:
+                    raise ValueError("Expected procedure output ID")
+            else:
+                result = {"add_enforcement_crew": params[2],
+                          "remove_enforcement_crew": "removed"}.get(name)
+        # CALL rowcount is unreliable for procedures without OUT parameters.
+        return 1, result
+    except Exception as exc:
+        conn.rollback()
+        code = getattr(exc, "pgcode", None)
+        if name == "add_enforcement_crew" and code == "RS001":
+            return 0, None
+        if name == "remove_enforcement_crew" and code in ("RS002", "RS003"):
+            return 0, "not_found" if code == "RS002" else "last_officer"
+        if name == "update_enforcement_activity_status" and code == "P0001":
+            return 0, None
+        raise
+
+
 @app.post("/api/{source}/action/{name}", tags=["live write"], dependencies=[Depends(require_key)])
 def action(name: str, data: dict = Body(default={}), source: str = Depends(require_source)):
     """One INSERT / UPDATE / stored procedure. Triggers and audit run inside that database."""
     src = SOURCES[source]
     spec = ACTIONS.get(source, {}).get(name)
-    
+
     if not spec:
         raise HTTPException(404, f"Action '{name}' not defined for '{source}' in queries.py")
-    params = pick_params(spec, data)
+    params = (bind_enforcement(spec, data)
+              if source == "pg" else pick_params(spec, data))
     t0 = time.perf_counter()
     conn = None
     returned = None
 
     try:
         conn = get_conn(src)
-        cur = conn.cursor()
-        cur.execute(to_driver_sql(src, spec["sql"]), params)
+        # RoadSafe DB5 — other sources keep their original cursor handling.
+        if source == "pg":
+            affected, returned = execute_enforcement(
+                conn, spec, params, name, to_driver_sql(src, spec["sql"]))
+        else:
+            cur = conn.cursor()
+            cur.execute(to_driver_sql(src, spec["sql"]), params)
 
-        affected = cur.rowcount
+            affected = cur.rowcount
 
-# Read the result when the SQL statement uses RETURNING.
-        if cur.description:
-            row = cur.fetchone()
-            if row:
-                returned = row[0]
+            # Read the result when the SQL statement uses RETURNING.
+            if cur.description:
+                row = cur.fetchone()
+                if row:
+                    returned = row[0]
 
         conn.commit()
         conn.close()
@@ -340,8 +406,10 @@ def action(name: str, data: dict = Body(default={}), source: str = Depends(requi
             except Exception:
                 pass
 
+        if source == "pg":
+            raise HTTPException(502, "Enforcement action failed. Check records before retrying.") from None
         raise HTTPException(502, f"{type(exc).__name__}: {str(exc)[:250]}")
-    
+
     return {
     "source": source,
     "label": src["label"],

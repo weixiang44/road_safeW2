@@ -217,7 +217,7 @@ QUERIES = {
         WHERE v.violation_id = ?
     """,
     "params": ["violation_id"],
-}, 
+},
 "violation_evidence_by_violation": {
     "sql": """
         SELECT *
@@ -663,7 +663,7 @@ QUERIES = {
             """,
             "params": ["report_id"],
         },
-          
+
         "report_statistics": {
             "sql": """
                 SELECT
@@ -864,274 +864,41 @@ QUERIES = {
 }
 
 ACTIONS = {
+    # RoadSafe DB5 — pass the acting officer first in every procedure call.
     "pg": {
+        "plan_enforcement_activity": {
+            "sql": "CALL public.sp_plan_enforcement_activity(?, ?, ?, ?::timestamp, ?::timestamp, ?::numeric, ?::numeric, ?, ?::text[], NULL)",
+            "params": ['actor_id', 'activity_name', 'activity_type', 'start_time', 'end_time', 'latitude', 'longitude', 'description_json', 'crew_json'],
+        },
         "update_enforcement_activity_status": {
-            "sql": """
-                UPDATE enforcement_activity
-                SET
-                    status = ?,
-                    start_time = ?,
-                    end_time = ?
-                WHERE activity_id = ?
-                  AND status = ?
-            """,
-            "params": [
-                "status",
-                "start_time",
-                "end_time",
-                "activity_id",
-                "current_status",
-            ],
+            "sql": "CALL public.sp_update_enforcement_activity_status(?, ?, ?, ?, ?::timestamp, ?::timestamp)",
+            "params": ['actor_id', 'activity_id', 'status', 'current_status', 'start_time', 'end_time'],
+        },
+        "add_enforcement_crew": {
+            "sql": "CALL public.sp_add_enforcement_crew(?, ?, ?, ?)",
+            "params": ['actor_id', 'activity_id', 'officer_id', 'role'],
+        },
+        "remove_enforcement_crew": {
+            "sql": "CALL public.sp_remove_enforcement_crew(?, ?, ?)",
+            "params": ['actor_id', 'activity_id', 'officer_id'],
         },
         "record_patrol_violation": {
-            "sql": """
-                LOCK TABLE traffic_violation IN SHARE ROW EXCLUSIVE MODE;
-
-                WITH next_id AS (
-                    SELECT COALESCE(
-                        MAX(SUBSTRING(violation_id FROM 4)::bigint), 0
-                    ) + 1 AS number
-                    FROM traffic_violation
-                    WHERE violation_id ~ '^VIO[0-9]+$'
-                )
-                INSERT INTO traffic_violation (
-                    violation_id, case_id, violation_type_id, identity_id,
-                    activity_id, violation_date, description
-                )
-                SELECT
-                    'VIO' || LPAD(number::text, GREATEST(4, LENGTH(number::text)), '0'),
-                    NULL, ?, ?, ?, ?, (?::jsonb #>> '{}')
-                FROM next_id
-                RETURNING violation_id;
-            """,
-            "params": [
-                "violation_type_id",
-                "identity_id",
-                "activity_id",
-                "violation_date",
-                "description_json",
-            ],
+            "sql": "CALL public.sp_record_patrol_violation(?, ?, ?, ?, ?::timestamp, ?, NULL)",
+            "params": ['actor_id', 'activity_id', 'violation_type_id', 'identity_id', 'violation_date', 'description_json'],
         },
-"record_enforcement_outcome": {
-    "sql": """
-        INSERT INTO enforcement_outcome (
-            outcome_id,
-            outcome_type,
-            outcome_status,
-            outcome_date,
-            recorded_by_traffic_police_id,
-            violation_id,
-            description
-        )
-        SELECT
-            'OUT' || LPAD(
-                (COALESCE(MAX(
-                    CAST(SUBSTRING(outcome_id FROM 4) AS INTEGER)
-                ), 0) + 1)::TEXT,
-                4,
-                '0'
-            ),
-            ?,
-            ?,
-            ?,
-            ?,
-            ?,
-            (?::jsonb #>> '{}')
-        FROM enforcement_outcome
-        WHERE EXISTS (
-            SELECT 1
-            FROM traffic_violation
-            WHERE violation_id = ?
-        )
-        RETURNING outcome_id
-    """,
-    "params": [
-        "outcome_type",
-        "outcome_status",
-        "outcome_date",
-        "recorded_by_traffic_police_id",
-        "violation_id",
-        "description_json",
-        "check_violation_id"
-    ],
-}, 
-"record_violation_evidence": {
-    "sql": """
-        INSERT INTO violation_evidence (
-            violation_evidence_id,
-            violation_id,
-            description,
-            file_path,
-            evidence_type,
-            uploaded_at
-        )
-        SELECT
-            ?,
-            ?,
-            (?::jsonb #>> '{}'),
-            ?,
-            ?,
-            ?
-        WHERE EXISTS (
-            SELECT 1
-            FROM traffic_violation
-            WHERE violation_id = ?
-        )
-        RETURNING violation_evidence_id
-    """,
-    "params": [
-        "violation_evidence_id",
-        "violation_id",
-        "description_json",
-        "file_path",
-        "evidence_type",
-        "uploaded_at",
-        "check_violation_id"
-    ],
-},
-        "plan_enforcement_activity": {
-            "sql": """
-                LOCK TABLE enforcement_activity IN SHARE ROW EXCLUSIVE MODE;
-
-                WITH roster AS (
-                    SELECT id, position
-                    FROM jsonb_array_elements_text(?::jsonb)
-                        WITH ORDINALITY AS officer(id, position)
-                ), next_id AS (
-                    SELECT COALESCE(MAX(SUBSTRING(activity_id FROM 4)::bigint), 0) + 1 AS number
-                    FROM enforcement_activity
-                    WHERE activity_id ~ '^ENF[0-9]+$'
-                ), activity AS (
-                    INSERT INTO enforcement_activity (
-                        activity_id, activity_name, activity_type, start_time, end_time,
-                        latitude, longitude, description, status, assigned_by_traffic_police_id
-                    )
-                    SELECT
-                        'ENF' || LPAD(number::text, GREATEST(4, LENGTH(number::text)), '0'),
-                        ?, ?, ?, ?, ?, ?, (?::jsonb #>> '{}'), 'Planned', ?
-                    FROM next_id
-                    WHERE EXISTS (SELECT 1 FROM roster)
-                    RETURNING activity_id
-                ), assignments AS (
-                    INSERT INTO enforcement_assignment (
-                        traffic_police_id, activity_id, assigned_date, role
-                    )
-                    SELECT officer.id, activity.activity_id, ?,
-                           CASE WHEN officer.position = 1 THEN 'Team leader' ELSE 'Officer' END
-                    FROM activity CROSS JOIN roster AS officer
-                )
-                SELECT activity_id FROM activity;
-            """,
-            "params": [
-                "crew_json", "activity_name", "activity_type", "start_time", "end_time",
-                "latitude", "longitude", "description_json", "planner_id", "assigned_date",
-            ],
+        "record_case_violation": {
+            "sql": "CALL public.sp_record_case_violation(?, ?, ?, ?, ?::timestamp, ?, NULL)",
+            "params": ['actor_id', 'case_id', 'violation_type_id', 'identity_id', 'violation_date', 'description_json'],
         },
-                "add_enforcement_crew": {
-            "sql": """
-                LOCK TABLE enforcement_assignment IN SHARE ROW EXCLUSIVE MODE;
-
-                WITH candidate AS (
-                    SELECT a.activity_id, ?::text AS officer_id, ?::text AS new_role
-                    FROM enforcement_activity AS a
-                    WHERE a.activity_id = ?
-                ), eligible AS (
-                    SELECT c.*
-                    FROM candidate AS c
-                    WHERE c.new_role IN ('Team leader', 'Officer')
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM enforcement_assignment AS e
-                          WHERE e.activity_id = c.activity_id
-                            AND e.traffic_police_id = c.officer_id
-                      )
-                ), demoted AS (
-                    UPDATE enforcement_assignment AS e
-                    SET role = 'Officer'
-                    FROM eligible AS c
-                    WHERE e.activity_id = c.activity_id
-                      AND e.role = 'Team leader'
-                      AND c.new_role = 'Team leader'
-                    RETURNING e.traffic_police_id
-                )
-                INSERT INTO enforcement_assignment (
-                    traffic_police_id, activity_id, assigned_date, role
-                )
-                SELECT c.officer_id, c.activity_id, ?, c.new_role
-                FROM eligible AS c
-                CROSS JOIN (SELECT COUNT(*) FROM demoted) AS completed
-                RETURNING traffic_police_id;
-            """,
-            "params": ["officer_id", "role", "activity_id", "assigned_date"],
+        "record_violation_evidence": {
+            "sql": "CALL public.sp_record_violation_evidence(?, ?, ?, ?, ?, ?::timestamp, NULL)",
+            "params": ['actor_id', 'violation_id', 'description_json', 'file_path', 'evidence_type', 'uploaded_at'],
         },
-                "remove_enforcement_crew": {
-            "sql": """
-                LOCK TABLE enforcement_assignment IN SHARE ROW EXCLUSIVE MODE;
-
-                WITH target AS (
-                    SELECT activity_id, traffic_police_id
-                    FROM enforcement_assignment
-                    WHERE activity_id = ? AND traffic_police_id = ?
-                ), removed AS (
-                    DELETE FROM enforcement_assignment AS e
-                    USING target AS t
-                    WHERE e.activity_id = t.activity_id
-                      AND e.traffic_police_id = t.traffic_police_id
-                      AND (
-                          SELECT COUNT(*)
-                          FROM enforcement_assignment AS crew
-                          WHERE crew.activity_id = t.activity_id
-                      ) > 1
-                    RETURNING e.activity_id, e.traffic_police_id, e.role
-                ), promoted AS (
-                    UPDATE enforcement_assignment AS e
-                    SET role = 'Team leader'
-                    FROM removed AS r
-                    WHERE r.role = 'Team leader'
-                      AND e.activity_id = r.activity_id
-                      AND e.traffic_police_id = (
-                          SELECT crew.traffic_police_id
-                          FROM enforcement_assignment AS crew
-                          WHERE crew.activity_id = r.activity_id
-                            AND crew.traffic_police_id <> r.traffic_police_id
-                          ORDER BY crew.assigned_date, crew.traffic_police_id
-                          LIMIT 1
-                      )
-                )
-                SELECT CASE
-                    WHEN EXISTS (SELECT 1 FROM removed) THEN 'removed'
-                    WHEN EXISTS (SELECT 1 FROM target) THEN 'last_officer'
-                    ELSE 'not_found'
-                END;
-            """,
-            "params": ["activity_id", "officer_id"],
-        },
-                "record_case_violation": {
-            "sql": """
-                LOCK TABLE traffic_violation IN SHARE ROW EXCLUSIVE MODE;
-
-                WITH next_id AS (
-                    SELECT COALESCE(MAX(SUBSTRING(violation_id FROM 4)::bigint), 0) + 1 AS number
-                    FROM traffic_violation
-                    WHERE violation_id ~ '^VIO[0-9]+$'
-                )
-                INSERT INTO traffic_violation (
-                    violation_id, case_id, violation_type_id, identity_id,
-                    activity_id, violation_date, description
-                )
-                SELECT
-                    'VIO' || LPAD(number::text, GREATEST(4, LENGTH(number::text)), '0'),
-                    ?, ?, ?, NULL, ?, (?::jsonb #>> '{}')
-                FROM next_id
-                RETURNING violation_id;
-            """,
-            "params": [
-                "case_id", "violation_type_id", "identity_id",
-                "violation_date", "description_json",
-            ],
+        "record_enforcement_outcome": {
+            "sql": "CALL public.sp_record_enforcement_outcome(?, ?, ?, ?::timestamp, ?, NULL)",
+            "params": ['actor_id', 'violation_id', 'outcome_type', 'outcome_date', 'description_json'],
         },
     },
-
     "pg2": {
     "accept_inspection_request": {
         "sql": """
