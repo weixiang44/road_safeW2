@@ -48,7 +48,16 @@
                     @foreach ($data['cases'] as $case)
                         @php($lead = $data['leads'][$case->case_id] ?? null)
                         <tr>
-                            <td><span class="id">{{ $case->case_id }}</span><span class="block min-w-44 font-semibold">{{ $case->case_name }}</span></td>
+                            <td>
+                                <span class="id">{{ $case->case_id }}</span>
+                                <span class="block min-w-44 font-semibold">{{ $case->case_name }}</span>
+
+                                <p class="mt-1 text-sm text-rs-muted">
+                                 {{ $case->active_officer_count }} active officers ·
+                                    {{ $case->evidence_count }} evidence items ·
+                                     {{ $case->finding_count }} findings
+                                     </p>
+                                </td>
                             <td class="min-w-44">{{ $locations[$case->location_id] ?? $case->location_id }}</td>
                             <td class="min-w-36">{{ $lead ? ($officers[$lead] ?? $lead) : 'None' }}</td>
                             <td class="whitespace-nowrap">{{ Carbon::parse($case->updated_date)->format('j M Y') }}</td>
