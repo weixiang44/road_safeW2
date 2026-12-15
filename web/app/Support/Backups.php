@@ -7,7 +7,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
-
+use App\Services\HubApiService;
 /**
  * Backup and recovery for all five databases. One backup is one JSON file holding every table
  * of every reachable database, kept outside the public folder in storage/app/private/backups.
@@ -43,39 +43,82 @@ class Backups
      * @return array{file: ?string, saved: array<string,int>, missed: array<int,string>}
      */
     public static function run(string $type, ?string $userId): array
-    {
-        $saved = [];
-        $missed = [];
-        $sections = [];
-        foreach (self::TABLES as $connection => $tables) {
-            [$section, $error] = Databases::attempt($connection, fn ($db) => collect($tables)
-                ->mapWithKeys(fn ($t) => [$t => $db->table($t)->get()->map(fn ($r) => (array) $r)])->all());
-            if ($error) {
-                $missed[] = Databases::label($connection);
+{
+    $saved = [];
+    $missed = [];
+    $sections = [];
 
-                continue;
+    $hubSources = [
+        'reports' => 'mssql',
+        'inspections' => 'pg2',
+        'enforcement' => 'pg',
+    ];
+
+    foreach (self::TABLES as $connection => $tables) {
+        try {
+            if (isset($hubSources[$connection])) {
+                $response = app(HubApiService::class)
+                    ->backup($hubSources[$connection]);
+
+                if (! ($response['ok'] ?? false) || ! isset($response['tables'])) {
+                    throw new \RuntimeException('Invalid backup response from Hub.');
+                }
+
+                $section = $response['tables'];
+
+                foreach ($tables as $table) {
+                    if (! array_key_exists($table, $section) || ! is_array($section[$table])) {
+                        throw new \RuntimeException("Missing table: {$table}");
+                    }
+                }
+            } else {
+                [$section, $error] = Databases::attempt(
+                    $connection,
+                    fn ($db) => collect($tables)
+                        ->mapWithKeys(fn ($t) => [
+                            $t => $db->table($t)->get()
+                                ->map(fn ($r) => (array) $r)->all()
+                        ])->all()
+                );
+
+                if ($error) {
+                    throw new \RuntimeException($error);
+                }
             }
+
             $sections[$connection] = $section;
-            $saved[$connection] = collect($section)->sum(fn ($rows) => count($rows));
+            $saved[$connection] = collect($section)
+                ->sum(fn ($rows) => count($rows));
+
+        } catch (Throwable $e) {
+            report($e);
+            $missed[] = Databases::label($connection);
         }
-
-        if (! $sections) {
-            return ['file' => null, 'saved' => [], 'missed' => $missed];
-        }
-
-        $file = 'roadsafe-'.now()->format('Ymd-His')."-{$type}.json";
-        Storage::disk('local')->put(self::DIR.'/'.$file, json_encode([
-            'created_at' => now()->toIso8601String(),
-            'type' => $type,
-            'created_by' => $userId,
-            'databases' => $sections,
-        ], JSON_UNESCAPED_UNICODE));
-
-        Audit::log($type === 'auto' ? 'Automatic backup' : 'Manual backup', 'Database Maintenance', $file,
-            array_sum($saved).' records'.($missed ? '; not included: '.implode(', ', $missed) : ''), $userId);
-
-        return ['file' => $file, 'saved' => $saved, 'missed' => $missed];
     }
+
+    if (! $sections) {
+        return ['file' => null, 'saved' => [], 'missed' => $missed];
+    }
+
+    $file = 'roadsafe-'.now()->format('Ymd-His')."-{$type}.json";
+
+    Storage::disk('local')->put(self::DIR.'/'.$file, json_encode([
+        'created_at' => now()->toIso8601String(),
+        'type' => $type,
+        'created_by' => $userId,
+        'databases' => $sections,
+    ], JSON_UNESCAPED_UNICODE));
+
+    Audit::log(
+        $type === 'auto' ? 'Automatic backup' : 'Manual backup',
+        'Database Maintenance',
+        $file,
+        array_sum($saved).' records'.($missed ? '; not included: '.implode(', ', $missed) : ''),
+        $userId
+    );
+
+    return ['file' => $file, 'saved' => $saved, 'missed' => $missed];
+}
 
     /** Backup files, newest first. */
     public static function all(): Collection

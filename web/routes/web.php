@@ -113,4 +113,8 @@ Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(functio
     Route::post('/maintenance/restore', [BackupController::class, 'restore'])->name('backups.restore');
     Route::get('/maintenance/backups/{file}', [BackupController::class, 'download'])->name('backups.download');
     Route::delete('/maintenance/backups/{file}', [BackupController::class, 'destroy'])->name('backups.destroy');
+
 });
+
+
+    

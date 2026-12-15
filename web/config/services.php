@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'roadsafe_hub' => [
+    'url' => env('ROADSAFE_HUB_URL'),
+    'key' => env('ROADSAFE_HUB_KEY'),
+],
+
 ];

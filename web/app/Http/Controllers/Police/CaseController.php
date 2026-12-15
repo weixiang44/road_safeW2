@@ -10,6 +10,7 @@ use App\Support\Identity;
 use App\Support\NextId;
 use App\Support\People;
 use App\Support\Referrals;
+use App\Services\HubApiService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -86,7 +87,7 @@ class CaseController extends Controller
         return view('police.cases.index', compact('data', 'error', 'status', 'search', 'locations', 'officers'));
     }
 
-    public function show(string $caseId): View
+    public function show(string $caseId, HubApiService $hub): View
     {
         $db = DB::connection('cases');
         $case = $db->table('ACCIDENT_CASE as c')
@@ -124,32 +125,66 @@ class CaseController extends Controller
             'personRoles' => $db->table('PERSON_ROLE_LOOKUP')->orderBy('person_role_id')->pluck('role_name', 'person_role_id'),
         ];
 
-        // The original public report and its location (SQL Server).
-        [$origin, $originError] = Databases::attempt('reports', fn ($r) => $r->table('ACCIDENT_LOCATION as l')
-            ->join('ACCIDENT_REPORT as rp', 'rp.report_id', '=', 'l.report_id')
-            ->where('l.location_id', $case->location_id)
-            ->first(['l.location_description', 'rp.report_id', 'rp.report_type', 'rp.date_submitted', 'rp.reporter_name',
-                'rp.reporter_contact', 'rp.statement', 'rp.latitude', 'rp.longitude']));
+        // The original public report and its location (SQL Server via FastAPI).
+        try {
+            $originResponse = $hub->query('mssql', 'case_origin_report', [
+                'location_id' => $case->location_id,
+            ]);
 
-        // Road inspections for this case (PostgreSQL, Windows). PostgreSQL table names are lowercase.
-        [$inspections, $inspectionsError] = Databases::attempt('inspections', fn ($i) => $i->table('inspection_schedule as s')
-            ->leftJoin('hazard_record as h', 'h.schedule_id', '=', 's.schedule_id')
-            ->where('s.case_id', $caseId)
-            ->groupBy('s.schedule_id')
-            ->orderBy('s.inspection_date')
-            ->get(['s.*', DB::raw('COUNT(h.hazard_id) as hazards')]), collect());
+            $originRow = $originResponse['rows'][0] ?? null;
+            $origin = $originRow ? (object) $originRow : null;
+            $originError = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $origin = null;
+            $originError = 'Accident reports cannot be loaded right now.';
+        }
 
-        // Traffic violations recorded against this case (PostgreSQL, Ubuntu VM).
-        [$violations, $violationsError] = Databases::attempt('enforcement', fn ($e) => $e->table('traffic_violation as v')
-            ->join('violation_type as t', 't.violation_type_id', '=', 'v.violation_type_id')
-            ->leftJoin('enforcement_outcome as o', 'o.violation_id', '=', 'v.violation_id')
-            ->where('v.case_id', $caseId)
-            ->orderBy('v.violation_date')
-            ->get(['v.violation_id', 'v.identity_id', 'v.violation_date', 't.violation_name', 'o.outcome_type']), collect());
-        [$violationTypes] = Databases::attempt('enforcement', fn ($e) => $e->table('violation_type')
-            ->orderBy('violation_type_id')->pluck('violation_name', 'violation_type_id'), collect());
+        // Road inspections for this case (PostgreSQL via FastAPI).
+        try {
+            $inspectionResponse = $hub->query('pg2', 'case_inspections', [
+                'case_id' => $caseId,
+            ]);
+
+            $inspections = collect($inspectionResponse['rows'] ?? [])
+                ->map(fn ($row) => (object) $row);
+
+            $inspectionsError = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $inspections = collect();
+            $inspectionsError = 'Road inspections cannot be loaded right now.';
+        }
+
+        // Traffic violations recorded against this case (PostgreSQL via FastAPI).
+        try {
+            $violationResponse = $hub->query('pg', 'traffic_violations_by_case', [
+                'case_id' => $caseId,
+            ]);
+
+            $violations = collect($violationResponse['rows'] ?? [])
+                ->map(fn ($row) => (object) $row);
+
+            $violationsError = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $violations = collect();
+            $violationsError = 'Traffic violations cannot be loaded right now.';
+        }
+
+        // Violation types for the dropdown.
+        try {
+            $typeResponse = $hub->query('pg', 'violation_type_list');
+
+            $violationTypes = collect($typeResponse['rows'] ?? [])
+                ->pluck('violation_name', 'violation_type_id');
+        } catch (\Throwable $e) {
+            report($e);
+            $violationTypes = collect();
+        }
 
         Referrals::attach($inspections);
+
         $names = People::names(collect()
             ->merge($assignments->pluck('officer_id'))->merge($logs->pluck('officer_id'))
             ->merge($evidence->pluck('officer_id'))->merge($statements->pluck('officer_id'))
@@ -169,114 +204,228 @@ class CaseController extends Controller
         ));
     }
 
-    public function updateStatus(Request $request, string $caseId): RedirectResponse
-    {
-        $db = DB::connection('cases');
-        $case = $this->findCase($db, $caseId);
-        $data = $request->validate([
-            'case_status_id' => ['required', Rule::exists('cases.CASE_STATUS_LOOKUP', 'case_status_id')],
-        ]);
+public function updateStatus(Request $request, string $caseId): RedirectResponse
+{
+    $db = DB::connection('cases');
+    $case = $this->findCase($db, $caseId);
 
-        if ($data['case_status_id'] === $case->case_status_id) {
-            return back()->with('success', 'The status was already '.$this->statusName($db, $case->case_status_id).'.');
+    $data = $request->validate([
+        'case_status_id' => ['required', Rule::exists('cases.CASE_STATUS_LOOKUP', 'case_status_id')],
+    ], [
+        'case_status_id.exists' => 'Choose a valid case status.',
+    ]);
+
+    $newStatusId = $data['case_status_id'];
+
+    try {
+        $result = $db->selectOne(
+            'CALL sp_change_case_status(?, ?, ?)',
+            [
+                $case->case_id,
+                $request->user()->user_id,
+                $newStatusId,
+            ],
+            false // A CALL that writes data must use the write connection.
+        );
+
+        if (! $result || $result->case_status_id !== $newStatusId) {
+            throw new \RuntimeException('The procedure did not confirm the case status.');
         }
+    }   catch (\Illuminate\Database\QueryException $e) {
+            report($e);
 
-        $closing = $data['case_status_id'] === self::CLOSED;
-        $reopening = $case->case_status_id === self::CLOSED;
-        $db->transaction(function () use ($db, $caseId, $data, $closing, $reopening) {
-            $db->table('ACCIDENT_CASE')->where('case_id', $caseId)->update([
-                'case_status_id' => $data['case_status_id'],
-                'closed_date' => $closing ? now() : null,
-                'updated_date' => now(),
-            ]);
-            // Closing completes everyone still on the case; reopening brings those same officers back.
-            if ($closing) {
-                $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->where('assignment_status', 'Active')
-                    ->update(['assignment_status' => 'Completed']);
-            } elseif ($reopening) {
-                $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->where('assignment_status', 'Completed')
-                    ->update(['assignment_status' => 'Active']);
-            }
-        });
+            $message = match ($e->errorInfo[2] ?? null) {
+                'A closed case must have a closure date.' =>
+                    'The case could not be closed because its closure date was missing.',
+                'Only a closed case can have a closure date.' =>
+                    'The case could not be saved because a non-closed case cannot have a closure date.',
+            default =>
+                'The status change could not be confirmed. Reload the case before trying again.',
+        };
 
-        $name = $this->statusName($db, $data['case_status_id']);
+    return back()->withInput()->withErrors([
+        'case_status_id' => $message,
+    ]);
+ }   catch (\Throwable $e) {
+        report($e);
 
-        return back()->with('success', match (true) {
-            $closing => "Case {$caseId} closed. Officers on it are marked as completed.",
-            $reopening => "Case {$caseId} reopened as {$name}. Its officers are active again.",
-            default => "Case {$caseId} is now {$name}.",
-        });
+        return back()->withInput()->withErrors([
+            'case_status_id' => 'The status change could not be confirmed. Reload the case and check its current status before trying again.',
+        ]);
     }
+
+    $statusName = $result->case_status_name;
+
+    $message = match (true) {
+        (int) $result->status_changed === 0 =>
+            "The status was already {$statusName}.",
+        $result->case_status_id === self::CLOSED =>
+            "Case {$caseId} closed. Active officer assignments were marked as completed.",
+        $result->previous_status_id === self::CLOSED =>
+            "Case {$caseId} reopened as {$statusName}. Completed assignments were reactivated.",
+        default =>
+            "Case {$caseId} is now {$statusName}.",
+    };
+
+    return back()->with('success', $message);
+}
 
     public function addLog(Request $request, string $caseId): RedirectResponse
-    {
-        $db = DB::connection('cases');
-        $case = $this->findCase($db, $caseId);
-        $data = $request->validateWithBag('log', [
-            'findings' => ['required', 'string', 'min:5', 'max:1000'],
-        ], ['findings.required' => 'Write what you found before saving.']);
+{
+    $db = DB::connection('cases');
+    $case = $this->findCase($db, $caseId);
 
-        $moved = false;
-        $db->transaction(function () use ($db, $case, $data, $request, &$moved) {
-            $db->table('INVESTIGATION_LOG')->insert([
-                'log_id' => NextId::for($db, 'INVESTIGATION_LOG', 'log_id', 'LOG'),
-                'findings' => $data['findings'],
-                'log_date' => now(),
-                'case_id' => $case->case_id,
-                'officer_id' => $request->user()->user_id,
-            ]);
-            // The first finding on an open case means the investigation has started.
-            $moved = $case->case_status_id === self::OPEN;
-            $this->touch($db, $case->case_id, $moved ? self::INVESTIGATING : null);
-        });
+    $data = $request->validateWithBag('log', [
+        'findings' => ['required', 'string', 'min:5', 'max:1000'],
+    ], [
+        'findings.required' => 'Write what you found before saving.',
+    ]);
 
-        return back()->with('success', 'Finding added to the log.'.($moved ? ' The case is now Under Investigation.' : ''));
+    $unconfirmed = 'Saving could not be confirmed. Check the investigation log before submitting again.';
+
+    try {
+        $logId = NextId::for($db, 'INVESTIGATION_LOG', 'log_id', 'LOG');
+
+        $result = $db->selectOne(
+            'CALL sp_add_investigation_findings(?, ?, ?, ?)',
+            [
+                $logId,
+                $case->case_id,
+                $request->user()->user_id,
+                $data['findings'],
+            ],
+            false // Use the write connection.
+        );
+
+        if (! $result || $result->log_id !== $logId) {
+            throw new \RuntimeException('The procedure did not confirm the finding.');
+        }
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        $message = match ($e->errorInfo[2] ?? null) {
+            'An investigation finding cannot be blank.' =>
+                'Write what you found before saving.',
+            'Findings must contain between 5 and 1000 characters.' =>
+                'Enter a finding between 5 and 1,000 characters.',
+            'This officer is not assigned to the accident case.' =>
+                'Your case assignment changed. Reload the case and check your access.',
+            'This investigation log ID already exists. Use a new log ID.' =>
+                'Another finding used the same ID. No finding was added. Try saving again.',
+            'The case update date cannot be earlier than its creation date.' =>
+                'The status was not changed because the update time is earlier than the case creation time. Ask the RoadSafe IT officer to check the case dates.',
+            'The case closure date cannot be earlier than its creation date.' =>
+                'The case could not be closed because the closure time is earlier than the case creation time. Ask the RoadSafe IT officer to check the case dates.',
+            default => $unconfirmed,
+        };
+
+        return back()->withInput()->withErrors(['findings' => $message], 'log');
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->withErrors(['findings' => $unconfirmed], 'log');
     }
+
+    $message = (int) $result->status_changed === 1
+        ? 'Finding added to the log. The case is now Under Investigation.'
+        : 'Finding added to the log.';
+
+    return back()->with('success', $message);
+}
 
     /** Adds one or more officers to help on the case. The officer who verified the report stays the lead. */
-    public function addOfficer(Request $request, string $caseId): RedirectResponse
-    {
-        $db = DB::connection('cases');
-        $case = $this->findCase($db, $caseId);
-        // The dropdown's empty "Choose an officer" option arrives as ''; drop it so "required" catches it.
-        $request->merge(['officer_ids' => array_values(array_filter((array) $request->input('officer_ids')))]);
-        $data = $request->validateWithBag('officer', [
-            'officer_ids' => ['required', 'array', 'min:1'],
-            'officer_ids.*' => ['string'],
-        ], ['officer_ids.required' => 'Choose an officer to add.']);
-        $ids = array_values(array_unique($data['officer_ids']));
+   public function addOfficer(Request $request, string $caseId): RedirectResponse
+{
+    $db = DB::connection('cases');
+    $case = $this->findCase($db, $caseId);
 
-        // Officers live in the User database, so check there before writing to the Case database.
+    $request->merge([
+        'officer_ids' => array_values(array_filter(
+            (array) $request->input('officer_ids')
+        )),
+    ]);
+
+    $data = $request->validateWithBag('officer', [
+        'officer_ids' => ['required', 'array', 'min:1'],
+        'officer_ids.*' => ['string', 'max:20'],
+    ], [
+        'officer_ids.required' => 'Choose an officer to add.',
+    ]);
+
+    $ids = array_values(array_unique($data['officer_ids']));
+
+    try {
         $valid = DB::connection('users')->table('USERS')
-            ->whereIn('user_id', $ids)->where('role_id', User::ROLE_POLICE)->where('account_status', 'Active')->count();
+            ->whereIn('user_id', $ids)
+            ->where('role_id', User::ROLE_POLICE)
+            ->where('account_status', 'Active')
+            ->count();
+
         if ($valid !== count($ids)) {
-            return back()->withErrors(['officer_ids' => 'Choose active traffic police officers only.'], 'officer');
-        }
-        $already = $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->whereIn('officer_id', $ids)
-            ->whereIn('assignment_status', ['Active', 'Completed'])->exists();
-        if ($already) {
-            return back()->withErrors(['officer_ids' => 'One of those officers is already on this case.'], 'officer');
+            return back()->withInput()->withErrors([
+                'officer_ids' => 'Choose active traffic police officers only.',
+            ], 'officer');
         }
 
-        $db->transaction(function () use ($db, $case, $ids) {
-            foreach ($ids as $officer) {
-                $db->table('CASE_ASSIGNMENT')->insert([
-                    'case_assignment_id' => NextId::for($db, 'CASE_ASSIGNMENT', 'case_assignment_id', 'ASG'),
-                    'role_in_case' => 'Assisting Officer',
-                    'assigned_date' => now(),
-                    'assignment_status' => $case->case_status_id === self::CLOSED ? 'Completed' : 'Active',
-                    'officer_id' => $officer,
-                    'case_id' => $case->case_id,
-                ]);
-            }
-            $this->touch($db, $case->case_id);
-        });
+        $firstId = NextId::for($db, 'CASE_ASSIGNMENT', 'case_assignment_id', 'ASG');
+        $firstNumber = (int) substr($firstId, 3);
 
-        $names = People::names($ids)->values()->implode(', ');
-        Audit::log('Add officers', 'Accident Case', $caseId, $names);
+        $assignments = [];
+        foreach ($ids as $offset => $officerId) {
+            $assignments[] = [
+                'assignment_id' => 'ASG'.str_pad(
+                    (string) ($firstNumber + $offset),
+                    4,
+                    '0',
+                    STR_PAD_LEFT
+                ),
+                'officer_id' => $officerId,
+            ];
+        }
 
-        return back()->with('success', "Added to the case: {$names}.");
+        $result = $db->selectOne(
+            'CALL sp_assign_case_officer(?, ?, ?)',
+            [
+                $case->case_id,
+                $request->user()->user_id,
+                json_encode($assignments, JSON_THROW_ON_ERROR),
+            ],
+            false // Use the write connection.
+        );
+
+        if (! $result || (int) $result->officers_added !== count($ids)) {
+            throw new \RuntimeException('The procedure did not confirm the full assignment batch.');
+        }
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        $message = match ($e->errorInfo[2] ?? null) {
+            'One of the selected officers is already assigned to this case.' =>
+                'One of the selected officers is already on this case. Remove that officer from your selection and try again.',
+            'An assignment ID already exists. No officers were added.' =>
+                'Another request used an assignment ID while you were saving. No officers were added. Refresh the case and try again.',
+            'You must be assigned to this case to add officers.' =>
+                'Your case assignment changed. Reload the case and check your access.',
+            'Assignment status must be Active, Completed, or Reassigned.' =>
+                'The case assignment could not be saved because its status was invalid. Reload the case and try again.',
+                default =>
+                'Adding the officers could not be confirmed. Check the case’s officer list before retrying.',
+        };
+
+        return back()->withInput()->withErrors(['officer_ids' => $message], 'officer');
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->withErrors([
+            'officer_ids' => 'Adding the officers could not be confirmed. Check the case’s officer list before retrying.',
+        ], 'officer');
     }
+
+    $names = People::names($ids)->values()->implode(', ');
+    Audit::log('Add officers', 'Accident Case', $caseId, $names);
+
+    return back()->with('success', "Added to the case: {$names}.");
+}
 
     /**
      * Refers the case to road inspectors (DFD: Accident Hotspot Data to 4.0 Road Inspection).
@@ -332,60 +481,167 @@ class CaseController extends Controller
         return back()->with('success', "Referred to road inspectors as {$scheduleId}. Their findings will appear in the investigation log.");
     }
 
-    public function removeOfficer(Request $request, string $caseId, string $assignmentId): RedirectResponse
-    {
+    public function removeOfficer(
+        Request $request,
+        string $caseId,
+        string $assignmentId
+    ): RedirectResponse {
         $db = DB::connection('cases');
         $this->findCase($db, $caseId);
-        $assignment = $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->where('case_assignment_id', $assignmentId)->first();
-        abort_if(! $assignment, 404);
 
-        $activeCount = $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->where('assignment_status', 'Active')->count();
-        if ($assignment->assignment_status === 'Active' && $activeCount <= 1) {
-            return back()->with('error', 'A case needs at least one officer. Add another officer before removing this one.');
-        }
+    try {
+        $removed = $db->transaction(function () use ($db, $caseId, $assignmentId) {
+            $case = $db->table('ACCIDENT_CASE')
+                ->where('case_id', $caseId)
+                ->lockForUpdate()
+                ->first(['case_id']);
 
-        $db->table('CASE_ASSIGNMENT')->where('case_assignment_id', $assignmentId)->update(['assignment_status' => 'Reassigned']);
-        $this->touch($db, $caseId);
+            abort_if(! $case, 404);
+            $this->requireOfficerOnCase($db, $caseId);
 
-        return back()->with('success', 'Officer taken off the case. The assignment stays in the history as Reassigned.');
+            $assignment = $db->table('CASE_ASSIGNMENT')
+                ->where('case_id', $caseId)
+                ->where('case_assignment_id', $assignmentId)
+                ->first(['assignment_status']);
+
+            abort_if(! $assignment, 404);
+
+            if ($assignment->assignment_status === 'Active') {
+                $activeCount = $db->table('CASE_ASSIGNMENT')
+                    ->where('case_id', $caseId)
+                    ->where('assignment_status', 'Active')
+                    ->count();
+
+                if ($activeCount <= 1) {
+                    return false;
+                }
+            }
+
+            $db->table('CASE_ASSIGNMENT')
+                ->where('case_id', $caseId)
+                ->where('case_assignment_id', $assignmentId)
+                ->update(['assignment_status' => 'Reassigned']);
+
+            $this->touch($db, $caseId);
+
+            return true;
+        });
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        $message = match ($e->errorInfo[2] ?? null) {
+            'Assignment status must be Active, Completed, or Reassigned.' =>
+                'The database rejected the assignment status. Reload the case before trying again.',
+            default =>
+                'Removing the officer could not be confirmed. Reload the case and check the officer list before retrying.',
+        };
+
+        return back()->with('error', $message);
     }
 
-    public function addEvidence(Request $request, string $caseId): RedirectResponse
-    {
-        $db = DB::connection('cases');
-        $case = $this->findCase($db, $caseId);
-        $data = $request->validateWithBag('evidence', [
-            'evidence_type_id' => ['required', Rule::exists('cases.CASE_EVIDENCE_TYPE_LOOKUP', 'evidence_type_id')
-                ->whereNotIn('type_name', self::VIDEO_TYPES)],
-            'description' => ['nullable', 'string', 'max:500'],
-            'file' => self::FILE_RULE,
-        ], ['file.max' => 'The file must be 20 MB or smaller.', 'file.mimes' => 'Upload a photo (JPG, PNG, WebP) or a PDF.']);
+    if (! $removed) {
+        return back()->with(
+            'error',
+            'A case needs at least one active officer. Add another officer before removing this one.'
+        );
+    }
 
+    return back()->with(
+        'success',
+        'Officer taken off the case. The assignment stays in the history as Reassigned.'
+    );
+}
+
+  public function addEvidence(Request $request, string $caseId): RedirectResponse
+{
+    $db = DB::connection('cases');
+    $case = $this->findCase($db, $caseId);
+
+    $data = $request->validateWithBag('evidence', [
+        'evidence_type_id' => [
+            'required',
+            Rule::exists('cases.CASE_EVIDENCE_TYPE_LOOKUP', 'evidence_type_id')
+                ->whereNotIn('type_name', self::VIDEO_TYPES),
+        ],
+        'description' => ['nullable', 'string', 'max:500'],
+        'file' => self::FILE_RULE,
+    ], [
+        'file.max' => 'The file must be 20 MB or smaller.',
+        'file.mimes' => 'Upload a photo (JPG, PNG, WebP) or a PDF.',
+    ]);
+
+    try {
         $evidenceId = NextId::for($db, 'CASE_EVIDENCE', 'evidence_id', 'EVD');
-        $path = $request->file('file')->storeAs("evidence/{$caseId}", $evidenceId.'.'.$request->file('file')->extension(), 'local');
+        $path = $request->file('file')->store("evidence/{$case->case_id}", 'local');
 
-        try {
-            $db->transaction(function () use ($db, $case, $data, $request, $evidenceId, $path) {
-                $db->table('CASE_EVIDENCE')->insert([
-                    'evidence_id' => $evidenceId,
-                    'file_path' => $path,
-                    'description' => $data['description'] ?? null,
-                    'upload_date' => now(),
-                    'evidence_stage' => 'Investigation',
-                    'report_id' => null,
-                    'case_id' => $case->case_id,
-                    'officer_id' => $request->user()->user_id,
-                    'evidence_type_id' => $data['evidence_type_id'],
-                ]);
-                $this->touch($db, $case->case_id);
-            });
-        } catch (\Throwable $e) {
-            Storage::disk('local')->delete($path);
-            throw $e;
+        if (! $path) {
+            throw new \RuntimeException('The evidence file could not be stored.');
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->withErrors([
+            'file' => 'The evidence upload could not be prepared. Select the file and try again.',
+        ], 'evidence');
+    }
+
+    $unconfirmed = 'Saving could not be confirmed. Check the evidence list before uploading again.';
+
+    try {
+        $result = $db->selectOne(
+            'CALL sp_add_case_evidence(?, ?, ?, ?, ?, ?)',
+            [
+                $evidenceId,
+                $case->case_id,
+                $request->user()->user_id,
+                $data['evidence_type_id'],
+                $path,
+                $data['description'] ?? null,
+            ],
+            false // Use the write connection.
+        );
+
+        if (! $result || $result->evidence_id !== $evidenceId) {
+            throw new \RuntimeException('The procedure did not confirm the evidence ID.');
+        }
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        if (($e->errorInfo[0] ?? null) !== '45000') {
+            return back()->withInput()->withErrors(['file' => $unconfirmed], 'evidence');
         }
 
-        return back()->with('success', "Evidence {$evidenceId} uploaded.");
+        // The procedure rejected the request and rolled back its writes.
+        try {
+            Storage::disk('local')->delete($path);
+        } catch (\Throwable $cleanupError) {
+            report($cleanupError);
+        }
+
+        $errors = match ($e->errorInfo[2] ?? '') {
+            'Choose a valid evidence type.' =>
+                ['evidence_type_id' => 'Choose a valid evidence type.'],
+            'This officer is not assigned to the accident case.' =>
+                ['file' => 'Your case assignment changed. Reload the case and check your access.'],
+            'This evidence ID already exists. Use a new evidence ID.' =>
+                ['file' => 'Another upload used that evidence ID. Select the file again and retry.'],
+            'Investigation evidence must have a case ID.' =>
+                 ['file' => 'The evidence could not be linked to this case. Reopen the case and select the file again.'],
+            'Report evidence must have a report ID.' =>
+                 ['file' => 'The evidence could not be linked to its accident report. Check the report before trying again.'],
+                default =>
+                ['file' => 'The database rejected the evidence. Check the case and upload details.'],
+        };
+
+        return back()->withInput()->withErrors($errors, 'evidence');
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->withErrors(['file' => $unconfirmed], 'evidence');
     }
+
+    return back()->with('success', "Evidence {$evidenceId} uploaded.");
+}
 
     public function addVehicle(Request $request, string $caseId): RedirectResponse
     {
@@ -406,12 +662,34 @@ class CaseController extends Controller
             return back()->withInput()->withErrors(['vehicle_plate_number_id' => "{$data['vehicle_plate_number_id']} is already recorded in case {$existing->case_id}."], 'vehicle');
         }
 
-        $db->transaction(function () use ($db, $case, $data, $existing) {
-            $existing
-                ? $db->table('INVOLVED_VEHICLE')->where('vehicle_plate_number_id', $data['vehicle_plate_number_id'])->update($data + ['case_id' => $case->case_id])
-                : $db->table('INVOLVED_VEHICLE')->insert($data + ['case_id' => $case->case_id]);
+     try {
+         $db->transaction(function () use ($db, $case, $data, $existing) {
+            if ($existing) {
+                $db->table('INVOLVED_VEHICLE')
+                    ->where('vehicle_plate_number_id', $data['vehicle_plate_number_id'])
+                    ->update($data + ['case_id' => $case->case_id]);
+                 } else {
+                    $db->table('INVOLVED_VEHICLE')->insert(
+                         $data + ['case_id' => $case->case_id]
+                    );
+                }
+
             $this->touch($db, $case->case_id);
         });
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        $message = match ($e->errorInfo[2] ?? null) {
+            'Cannot move this vehicle while a person in its case is linked to it.' =>
+                'This vehicle is still linked to a person in another case. Check that link before adding the vehicle.',
+            default =>
+                'The vehicle save could not be confirmed. Check the case’s vehicle list before retrying.',
+     };
+
+    return back()->withInput()->withErrors([
+        'vehicle_plate_number_id' => $message,
+    ], 'vehicle');
+}
 
         return back()->with('success', "Vehicle {$data['vehicle_plate_number_id']} added.");
     }
@@ -435,69 +713,193 @@ class CaseController extends Controller
             'ic_number.size' => 'Enter the IC number as 12 digits, for example 900101-04-5123.',
         ]);
 
-        $identityId = NextId::for($db, 'INVOLVED_PERSON', 'identity_id', 'PER');
-        $db->transaction(function () use ($db, $case, $data, $identityId) {
-            $db->table('INVOLVED_PERSON')->insert($data + ['identity_id' => $identityId, 'case_id' => $case->case_id]);
-            $this->touch($db, $case->case_id);
-        });
+        try {
+         $identityId = NextId::for($db, 'INVOLVED_PERSON', 'identity_id', 'PER');
 
+        $db->transaction(function () use ($db, $case, $data, $identityId) {
+             $db->table('INVOLVED_PERSON')->insert($data + [
+            'identity_id' => $identityId,
+            'case_id' => $case->case_id,
+        ]);
+
+        $this->touch($db, $case->case_id);
+    });
+    } catch (\Illuminate\Database\QueryException $e) {
+         report($e);
+
+    if (($e->errorInfo[0] ?? null) === '45000'
+        && ($e->errorInfo[2] ?? null)
+            === 'The selected vehicle must belong to the same accident case as the person.') {
+        return back()->withInput()->withErrors([
+            'vehicle_plate_number_id' => 'Choose a vehicle recorded in this case.',
+        ], 'person');
+    }
+
+    return back()->withInput()->withErrors([
+        'full_name' => 'Saving the person could not be confirmed. Check the case’s People involved list before trying again.',
+    ], 'person');
+}
         return back()->with('success', "{$data['full_name']} added as {$identityId}.");
     }
 
-    public function updatePerson(Request $request, string $caseId, string $identityId): RedirectResponse
-    {
-        $db = DB::connection('cases');
-        $this->findCase($db, $caseId);
-        abort_unless($db->table('INVOLVED_PERSON')->where('case_id', $caseId)->where('identity_id', $identityId)->exists(), 404);
-        // Each person has their own edit dialog; edited_id tells the page which one to reopen if this fails.
-        $request->merge(['ic_number' => $request->filled('ic_number') ? Identity::normaliseIc($request->input('ic_number')) : null]);
-        $data = $request->validateWithBag('editPerson', [
-            'ic_number' => ['nullable', 'string', 'size:14', Identity::icRule()],
-            'contact_info' => ['nullable', 'string', 'max:50'],
-            'description' => ['nullable', 'string', 'max:500'],
-            'legal_status_id' => ['required', Rule::exists('cases.LEGAL_STATUS_LOOKUP', 'legal_status_id')],
-            'injury_status_id' => ['required', Rule::exists('cases.INJURY_STATUS_LOOKUP', 'injury_status_id')],
-        ], ['ic_number.size' => 'Enter the IC number as 12 digits, for example 900101-04-5123.']);
+  public function updatePerson(
+    Request $request,
+    string $caseId,
+    string $identityId
+): RedirectResponse {
+    $db = DB::connection('cases');
+    $this->findCase($db, $caseId);
 
-        $db->table('INVOLVED_PERSON')->where('identity_id', $identityId)->update($data);
-        $this->touch($db, $caseId);
-        $name = $db->table('INVOLVED_PERSON')->where('identity_id', $identityId)->value('full_name');
+    $person = $db->table('INVOLVED_PERSON')
+        ->where('case_id', $caseId)
+        ->where('identity_id', $identityId)
+        ->first(['full_name']);
 
-        return back()->with('success', "{$name}'s details saved.");
-    }
+    abort_unless($person, 404);
 
-    public function addStatement(Request $request, string $caseId): RedirectResponse
-    {
-        $db = DB::connection('cases');
-        $this->findCase($db, $caseId);
-        $data = $request->validateWithBag('statement', [
-            'identity_id' => ['required', Rule::exists('cases.INVOLVED_PERSON', 'identity_id')->where('case_id', $caseId)],
-            'statement_type' => ['required', Rule::in(self::STATEMENT_TYPES)],
-            'file' => self::FILE_RULE,
-        ], ['identity_id.exists' => 'Choose a person recorded in this case.', 'file.max' => 'The file must be 20 MB or smaller.']);
+    // Use the person ID from the route to reopen the correct edit dialog.
+    $request->merge([
+        'edited_id' => $identityId,
+        'ic_number' => $request->filled('ic_number')
+            ? Identity::normaliseIc($request->input('ic_number'))
+            : null,
+    ]);
 
-        $statementId = NextId::for($db, 'CASE_STATEMENT', 'case_statement_id', 'STM');
-        $path = $request->file('file')->storeAs("statements/{$caseId}", $statementId.'.'.$request->file('file')->extension(), 'local');
+    $data = $request->validateWithBag('editPerson', [
+        'ic_number' => ['nullable', 'string', 'size:14', Identity::icRule()],
+        'contact_info' => ['nullable', 'string', 'max:50'],
+        'description' => ['nullable', 'string', 'max:500'],
+        'legal_status_id' => [
+            'required',
+            Rule::exists('cases.LEGAL_STATUS_LOOKUP', 'legal_status_id'),
+        ],
+        'injury_status_id' => [
+            'required',
+            Rule::exists('cases.INJURY_STATUS_LOOKUP', 'injury_status_id'),
+        ],
+    ], [
+        'ic_number.size' => 'Enter the IC number as 12 digits, for example 900101-04-5123.',
+    ]);
 
-        try {
-            $db->transaction(function () use ($db, $caseId, $data, $request, $statementId, $path) {
-                $db->table('CASE_STATEMENT')->insert([
-                    'case_statement_id' => $statementId,
-                    'file_path' => $path,
-                    'recorded_date' => now(),
-                    'statement_type' => $data['statement_type'],
-                    'identity_id' => $data['identity_id'],
-                    'officer_id' => $request->user()->user_id,
-                ]);
-                $this->touch($db, $caseId);
-            });
-        } catch (\Throwable $e) {
-            Storage::disk('local')->delete($path);
-            throw $e;
+    try {
+        $db->transaction(function () use ($db, $caseId, $identityId, $data) {
+            $db->table('INVOLVED_PERSON')
+                ->where('case_id', $caseId)
+                ->where('identity_id', $identityId)
+                ->update($data);
+
+            $this->touch($db, $caseId);
+        });
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        $message = 'The person’s details could not be saved. Reload the case and check the record before trying again.';
+
+        if (($e->errorInfo[0] ?? null) === '45000'
+            && ($e->errorInfo[2] ?? null)
+                === 'The selected vehicle must belong to the same accident case as the person.') {
+            $message = 'This person is linked to a vehicle outside this case. Correct the vehicle link before saving.';
         }
 
-        return back()->with('success', "Statement {$statementId} recorded.");
+        return back()
+            ->withInput()
+            ->with('edited_id', $identityId)
+            ->withErrors(['person' => $message], 'editPerson');
     }
+
+    return back()->with('success', "{$person->full_name}'s details saved.");
+}
+
+   public function addStatement(Request $request, string $caseId): RedirectResponse
+{
+    $db = DB::connection('cases');
+    $case = $this->findCase($db, $caseId);
+
+    $data = $request->validateWithBag('statement', [
+        'identity_id' => [
+            'required',
+            Rule::exists('cases.INVOLVED_PERSON', 'identity_id')
+                ->where('case_id', $case->case_id),
+        ],
+        'statement_type' => ['required', Rule::in(self::STATEMENT_TYPES)],
+        'file' => self::FILE_RULE,
+    ], [
+        'identity_id.exists' => 'Choose a person recorded in this case.',
+        'file.max' => 'The file must be 20 MB or smaller.',
+    ]);
+
+    try {
+        $statementId = NextId::for($db, 'CASE_STATEMENT', 'case_statement_id', 'STM');
+        $path = $request->file('file')->store("statements/{$case->case_id}", 'local');
+
+        if (! $path) {
+            throw new \RuntimeException('The statement file could not be stored.');
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->withErrors([
+            'file' => 'The statement upload could not be prepared. Select the file and try again.',
+        ], 'statement');
+    }
+
+    try {
+        $result = $db->selectOne(
+            'CALL sp_register_case_statement(?, ?, ?, ?, ?, ?)',
+            [
+                $statementId,
+                $case->case_id,
+                $data['identity_id'],
+                $request->user()->user_id,
+                $data['statement_type'],
+                $path,
+            ],
+            false // Use the write connection.
+        );
+
+        if (! $result || $result->case_statement_id !== $statementId) {
+            throw new \RuntimeException('The procedure did not confirm the statement ID.');
+        }
+    } catch (\Illuminate\Database\QueryException $e) {
+        report($e);
+
+        if (($e->errorInfo[0] ?? null) === '45000') {
+            // The procedure rejected the write and rolled back.
+            try {
+                Storage::disk('local')->delete($path);
+            } catch (\Throwable $cleanupError) {
+                report($cleanupError);
+            }
+
+            $message = match ($e->errorInfo[2] ?? '') {
+                'Choose a person recorded in this accident case.' =>
+                    'Choose a person recorded in this case.',
+                'This officer is not assigned to the accident case.' =>
+                    'Your case assignment changed. Reload the case and check your access.',
+                'This statement ID already exists. Use a new statement ID.' =>
+                    'Another statement used that ID. Select the file again and retry.',
+                'A statement type and stored file path are required.' =>
+                    'Choose a statement type and select the file again before saving.',
+                    default =>
+                    'The database rejected the statement. Check the case and statement details.',
+            };
+
+            return back()->withInput()->withErrors(['file' => $message], 'statement');
+        }
+
+        return back()->withInput()->withErrors([
+            'file' => 'Saving could not be confirmed. Check the statement list before uploading again.',
+        ], 'statement');
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->withErrors([
+            'file' => 'Saving could not be confirmed. Check the statement list before uploading again.',
+        ], 'statement');
+    }
+
+    return back()->with('success', "Statement {$statementId} recorded.");
+}
 
     public function statementFile(string $caseId, string $statementId): StreamedResponse
     {

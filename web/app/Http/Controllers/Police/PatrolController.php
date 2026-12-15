@@ -7,11 +7,12 @@ use App\Http\Controllers\HotspotController;
 use App\Http\Controllers\ReportController as PublicReports;
 use App\Models\User;
 use App\Support\Databases;
-use App\Support\NextId;
 use App\Support\Offenders;
 use App\Support\People;
+use App\Services\HubApiService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -35,30 +36,45 @@ class PatrolController extends Controller
         'Cancelled' => [],
     ];
 
-    public function index(Request $request): View
+    public function index(Request $request, HubApiService $hub): View
     {
-        // One status at a time, or every status. Planned and Ongoing are listed soonest first; the rest newest first.
+        // Read enforcement activities through FastAPI; the Exabytes host has no PDO PostgreSQL driver.
         $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : null;
         $type = in_array($request->query('type'), self::TYPES, true) ? $request->query('type') : null;
 
-        [$patrols, $error] = Databases::attempt('enforcement', function ($db) use ($status, $type) {
-            $query = $db->table('enforcement_activity as a')
-                ->leftJoin('traffic_violation as v', 'v.activity_id', '=', 'a.activity_id')
-                ->groupBy('a.activity_id')
-                ->select(['a.*', DB::raw('COUNT(v.violation_id) as violations')]);
+        try {
+            $response = $hub->query('pg', 'patrol_activity_list');
+            $allPatrols = collect($response['rows'] ?? [])
+                ->map(fn ($row) => (object) $row);
 
             if ($status) {
-                $query->where('a.status', $status);
+                $allPatrols = $allPatrols->where('status', $status);
             }
-            in_array($status, ['Planned', 'Ongoing'], true) ? $query->orderBy('a.start_time') : $query->orderByDesc('a.start_time');
             if ($type) {
-                $query->where('a.activity_type', $type);
+                $allPatrols = $allPatrols->where('activity_type', $type);
             }
 
-            return $query->paginate(15)->withQueryString();
-        });
+            $allPatrols = in_array($status, ['Planned', 'Ongoing'], true)
+                ? $allPatrols->sortBy(fn ($patrol) => Carbon::parse($patrol->start_time)->timestamp)->values()
+                : $allPatrols->sortByDesc(fn ($patrol) => Carbon::parse($patrol->start_time)->timestamp)->values();
 
-        $planners = People::names($patrols ? collect($patrols->items())->pluck('assigned_by_traffic_police_id') : []);
+            $perPage = 15;
+            $page = max(1, LengthAwarePaginator::resolveCurrentPage());
+            $patrols = new LengthAwarePaginator(
+                $allPatrols->forPage($page, $perPage)->values(),
+                $allPatrols->count(),
+                $perPage,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+            $error = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $patrols = null;
+            $error = 'Patrol activities cannot be loaded right now.';
+        }
+
+        $planners = People::names($patrols ? $patrols->getCollection()->pluck('assigned_by_traffic_police_id') : []);
 
         return view('police.patrols.index', compact('patrols', 'error', 'status', 'type', 'planners'));
     }
@@ -97,7 +113,7 @@ class PatrolController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, HubApiService $hub): RedirectResponse
     {
         $data = $request->validate([
             'activity_type' => ['required', Rule::in(self::TYPES)],
@@ -124,59 +140,77 @@ class PatrolController extends Controller
         // The leader goes first, then the other officers. All are users in the User database (MySQL),
         // so check them there before writing to PostgreSQL.
         $crew = array_values(array_unique([$data['leader'], ...($data['crew'] ?? [])]));
-        $valid = DB::connection('users')->table('USERS')
-            ->whereIn('user_id', $crew)->where('role_id', User::ROLE_POLICE)->where('account_status', 'Active')->count();
-        if ($valid !== count($crew)) {
-            return back()->withInput()->withErrors(['crew' => 'Every crew member must be an active traffic police officer.']);
-        }
+        
+        try {
+            $valid = DB::connection('users')->table('USERS')
+                ->whereIn('user_id', $crew)
+                ->where('role_id', User::ROLE_POLICE)
+                ->where('account_status', 'Active')
+                ->count();
 
-        $db = DB::connection('enforcement');
-        $activityId = $db->transaction(function ($db) use ($data, $crew, $request) {
-            $id = NextId::for($db, 'enforcement_activity', 'activity_id', 'ENF');
-            $db->table('enforcement_activity')->insert([
-                'activity_id' => $id,
-                'activity_name' => $data['activity_type'].', '.$data['road'],
-                'activity_type' => $data['activity_type'],
-                'start_time' => Carbon::parse($data['start_time']),
-                'end_time' => Carbon::parse($data['end_time']),
-                'latitude' => round($data['latitude'], 7),
-                'longitude' => round($data['longitude'], 7),
-                'description' => $data['description'] ?? null,
-                'status' => 'Planned',
-                'assigned_by_traffic_police_id' => $request->user()->user_id,
-            ]);
-            foreach ($crew as $i => $officer) {
-                $db->table('enforcement_assignment')->insert([
-                    'traffic_police_id' => $officer,
-                    'activity_id' => $id,
-                    'assigned_date' => now(),
-                    'role' => $i === 0 ? 'Team leader' : 'Officer',
+            if ($valid !== count($crew)) {
+                return back()->withInput()->withErrors([
+                    'crew' => 'Every crew member must be an active traffic police officer.',
                 ]);
             }
 
-            return $id;
-        });
+            $result = $hub->postAction('pg', 'plan_enforcement_activity', [
+                'activity_name' => $data['activity_type'].', '.$data['road'],
+                'activity_type' => $data['activity_type'],
+                'start_time' => Carbon::parse($data['start_time'])->toDateTimeString(),
+                'end_time' => Carbon::parse($data['end_time'])->toDateTimeString(),
+                'latitude' => round($data['latitude'], 7),
+                'longitude' => round($data['longitude'], 7),
+                'description_json' => json_encode($data['description'] ?? null, JSON_THROW_ON_ERROR),
+                'planner_id' => $request->user()->user_id,
+                'assigned_date' => now()->toDateTimeString(),
+                'crew_json' => json_encode($crew, JSON_THROW_ON_ERROR),
+            ]);
+
+            $activityId = $result['returned'] ?? null;
+
+            if (! ($result['ok'] ?? false) || ! is_string($activityId) || $activityId === '') {
+                throw new \RuntimeException('The hub did not return a planned activity ID.');
+            }
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->withInput()->with(
+                'error',
+                'Planning could not be confirmed. Check the Enforcement list before submitting again.'
+            );
+        }
 
         return redirect()->route('police.patrols.show', $activityId)
             ->with('success', "{$activityId} planned. The crew can see it on their dashboard.");
     }
-
-    public function show(string $activityId): View
+      
+    public function show(string $activityId, HubApiService $hub): View
     {
-        $db = DB::connection('enforcement');
-        $activity = $db->table('enforcement_activity')->where('activity_id', $activityId)->first();
-        abort_if(! $activity, 404, "Activity {$activityId} does not exist.");
+        // Read activity details and related enforcement records through FastAPI.
+        $activityResponse = $hub->query('pg', 'enforcement_activity_detail', [
+            'activity_id' => $activityId,
+        ]);
+        $activityRow = $activityResponse['rows'][0] ?? null;
+        abort_if(! $activityRow, 404, "Activity {$activityId} does not exist.");
+        $activity = (object) $activityRow;
 
-        $crew = $db->table('enforcement_assignment')->where('activity_id', $activityId)
-            ->orderByRaw("CASE role WHEN 'Team leader' THEN 0 ELSE 1 END")->orderBy('assigned_date')->get();
-        $violations = $db->table('traffic_violation as v')
-            ->join('violation_type as t', 't.violation_type_id', '=', 'v.violation_type_id')
-            ->leftJoin('enforcement_outcome as o', 'o.violation_id', '=', 'v.violation_id')
-            ->where('v.activity_id', $activityId)
-            ->orderBy('v.violation_date')
-            ->get(['v.violation_id', 'v.violation_date', 'v.description', 'v.identity_id', 't.violation_name', 'o.outcome_type']);
+        $crewResponse = $hub->query('pg', 'enforcement_crew_by_activity', [
+            'activity_id' => $activityId,
+        ]);
+        $crew = collect($crewResponse['rows'] ?? [])
+            ->map(fn ($row) => (object) $row);
+
+        $violationResponse = $hub->query('pg', 'traffic_violations_by_activity', [
+            'activity_id' => $activityId,
+        ]);
+        $violations = collect($violationResponse['rows'] ?? [])
+            ->map(fn ($row) => (object) $row);
         Offenders::attach($violations);
-        $types = $db->table('violation_type')->orderBy('violation_type_id')->pluck('violation_name', 'violation_type_id');
+
+        $typeResponse = $hub->query('pg', 'violation_type_list');
+        $types = collect($typeResponse['rows'] ?? [])
+            ->pluck('violation_name', 'violation_type_id');
 
         $names = People::names($crew->pluck('traffic_police_id')->push($activity->assigned_by_traffic_police_id));
         [$available] = Databases::attempt('users', fn ($u) => $u->table('USERS')
@@ -197,26 +231,56 @@ class PatrolController extends Controller
         ]);
     }
 
-    public function updateStatus(Request $request, string $activityId): RedirectResponse
+    public function updateStatus(Request $request, string $activityId, HubApiService $hub): RedirectResponse
     {
-        $db = DB::connection('enforcement');
-        $activity = $db->table('enforcement_activity')->where('activity_id', $activityId)->first();
-        abort_if(! $activity, 404);
-        $data = $request->validate(['status' => ['required', Rule::in(self::NEXT[$activity->status] ?? [])]],
-            ['status.in' => "A {$activity->status} activity cannot change to that status."]);
+        // Read the current activity through FastAPI before validating the transition.
+        $activityResponse = $hub->query('pg', 'enforcement_activity_detail', [
+            'activity_id' => $activityId,
+        ]);
+        $activityRow = $activityResponse['rows'][0] ?? null;
+        abort_if(! $activityRow, 404);
 
-        $changes = ['status' => $data['status']];
-        // Starting early or finishing early records the real time, so violation times still fall inside the activity.
-        if ($data['status'] === 'Ongoing' && now()->lt(Carbon::parse($activity->start_time))) {
-            $changes['start_time'] = now();
-            if (now()->gte(Carbon::parse($activity->end_time))) {
-                $changes['end_time'] = now()->addHours(3);
+        $activity = (object) $activityRow;
+
+        $data = $request->validate(
+            ['status' => ['required', Rule::in(self::NEXT[$activity->status] ?? [])]],
+            ['status.in' => "A {$activity->status} activity cannot change to that status."]
+        );
+
+        // Preserve the scheduled times unless the activity is started/finished early.
+        $startTime = Carbon::parse($activity->start_time);
+        $endTime = Carbon::parse($activity->end_time);
+        $now = now();
+
+        if ($data['status'] === 'Ongoing' && $now->lt($startTime)) {
+            $startTime = $now->copy();
+
+            if ($now->gte($endTime)) {
+                $endTime = $now->copy()->addHours(3);
             }
         }
-        if ($data['status'] === 'Completed' && now()->lt(Carbon::parse($activity->end_time))) {
-            $changes['end_time'] = now();
+
+        if ($data['status'] === 'Completed' && $now->lt($endTime)) {
+            $endTime = $now->copy();
         }
-        $db->table('enforcement_activity')->where('activity_id', $activityId)->update($changes);
+
+        try {
+            $result = $hub->postAction('pg', 'update_enforcement_activity_status', [
+                'status' => $data['status'],
+                'start_time' => $startTime->toDateTimeString(),
+                'end_time' => $endTime->toDateTimeString(),
+                'activity_id' => $activityId,
+                'current_status' => $activity->status,
+            ]);
+
+            if (! ($result['ok'] ?? false) || (int) ($result['affected'] ?? 0) !== 1) {
+                return back()->with('error', 'The activity status was not updated. It may have changed already; refresh and try again.');
+            }
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'The activity status cannot be updated right now. Please try again.');
+        }
 
         return back()->with('success', match ($data['status']) {
             'Ongoing' => "{$activityId} started. Record violations as they happen.",
@@ -225,55 +289,77 @@ class PatrolController extends Controller
         });
     }
 
-    public function addCrew(Request $request, string $activityId): RedirectResponse
-    {
-        $db = DB::connection('enforcement');
-        abort_unless($db->table('enforcement_activity')->where('activity_id', $activityId)->exists(), 404);
-        $data = $request->validateWithBag('crew', [
-            'traffic_police_id' => ['required', 'string'],
-            'role' => ['required', Rule::in(self::CREW_ROLES)],
+    public function addCrew(Request $request, string $activityId, HubApiService $hub): RedirectResponse
+{
+    $data = $request->validateWithBag('crew', [
+        'traffic_police_id' => ['required', 'string'],
+        'role' => ['required', Rule::in(self::CREW_ROLES)],
+    ]);
+
+    try {
+        $officer = DB::connection('users')->table('USERS')
+            ->where('user_id', $data['traffic_police_id'])
+            ->where('role_id', User::ROLE_POLICE)
+            ->where('account_status', 'Active')
+            ->first(['full_name']);
+
+        if (! $officer) {
+            return back()->withErrors([
+                'traffic_police_id' => 'Choose an active traffic police officer.',
+            ], 'crew');
+        }
+
+        $result = $hub->postAction('pg', 'add_enforcement_crew', [
+            'officer_id' => $data['traffic_police_id'],
+            'role' => $data['role'],
+            'activity_id' => $activityId,
+            'assigned_date' => now()->toDateTimeString(),
         ]);
 
-        $isPolice = DB::connection('users')->table('USERS')->where('user_id', $data['traffic_police_id'])
-            ->where('role_id', User::ROLE_POLICE)->where('account_status', 'Active')->exists();
-        if (! $isPolice) {
-            return back()->withErrors(['traffic_police_id' => 'Choose an active traffic police officer.'], 'crew');
-        }
-        if ($db->table('enforcement_assignment')->where('activity_id', $activityId)->where('traffic_police_id', $data['traffic_police_id'])->exists()) {
-            return back()->withErrors(['traffic_police_id' => 'That officer is already in the crew.'], 'crew');
+        if (! ($result['ok'] ?? false)) {
+            throw new \RuntimeException('The hub did not confirm the crew update.');
         }
 
-        $db->transaction(function ($db) use ($activityId, $data) {
-            if ($data['role'] === 'Team leader') {
-                $db->table('enforcement_assignment')->where('activity_id', $activityId)->where('role', 'Team leader')->update(['role' => 'Officer']);
-            }
-            $db->table('enforcement_assignment')->insert($data + ['activity_id' => $activityId, 'assigned_date' => now()]);
-        });
+        if (empty($result['returned'])) {
+            return back()->withErrors([
+                'traffic_police_id' => 'The officer is already in the crew or the activity no longer exists.',
+            ], 'crew');
+        }
+    } catch (\Throwable $e) {
+        report($e);
 
-        $name = People::names([$data['traffic_police_id']])->get($data['traffic_police_id'], $data['traffic_police_id']);
-
-        return back()->with('success', "{$name} joined the crew as {$data['role']}.");
+        return back()->with('error', 'Adding the officer could not be confirmed. Reload the crew list before retrying.');
     }
 
-    public function removeCrew(string $activityId, string $officerId): RedirectResponse
-    {
-        $db = DB::connection('enforcement');
-        $member = $db->table('enforcement_assignment')->where('activity_id', $activityId)->where('traffic_police_id', $officerId)->first();
-        abort_if(! $member, 404);
+    return back()->with('success', "{$officer->full_name} joined the crew as {$data['role']}.");
+}
 
-        if ($db->table('enforcement_assignment')->where('activity_id', $activityId)->count() <= 1) {
-            return back()->with('error', 'An activity needs at least one officer. Add someone else first.');
+    public function removeCrew(string $activityId, string $officerId, HubApiService $hub): RedirectResponse {
+    try {
+        $result = $hub->postAction('pg', 'remove_enforcement_crew', [
+            'activity_id' => $activityId,
+            'officer_id' => $officerId,
+        ]);
+
+        $outcome = $result['returned'] ?? null;
+
+        if (! ($result['ok'] ?? false)
+            || ! in_array($outcome, ['removed', 'last_officer', 'not_found'], true)) {
+            throw new \RuntimeException('The hub did not confirm the crew removal.');
         }
+    } catch (\Throwable $e) {
+        report($e);
 
-        $db->transaction(function ($db) use ($activityId, $officerId, $member) {
-            $db->table('enforcement_assignment')->where('activity_id', $activityId)->where('traffic_police_id', $officerId)->delete();
-            // Keep one team leader: promote the longest-serving remaining officer.
-            if ($member->role === 'Team leader') {
-                $next = $db->table('enforcement_assignment')->where('activity_id', $activityId)->orderBy('assigned_date')->value('traffic_police_id');
-                $db->table('enforcement_assignment')->where('activity_id', $activityId)->where('traffic_police_id', $next)->update(['role' => 'Team leader']);
-            }
-        });
-
-        return back()->with('success', 'Officer removed from the crew.');
+        return back()->with(
+            'error',
+            'Removal could not be confirmed. Reload the crew list before retrying.'
+        );
     }
+
+    return match ($outcome) {
+        'removed' => back()->with('success', 'Officer removed from the crew.'),
+        'last_officer' => back()->with('error', 'An activity needs at least one officer. Add someone else first.'),
+        'not_found' => back()->with('error', 'That officer is no longer on this crew.'),
+    };
+}
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Support\Databases;
 use Illuminate\Http\Request;
+use App\Services\HubApiService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
@@ -26,9 +27,9 @@ class HotspotController extends Controller
     }
 
     /** Full-size staff map for police and road inspectors, with switchable layers. */
-    public function portal(Request $request): View
+    public function portal(Request $request, HubApiService $hub): View
     {
-        $map = self::staffMap($request->user()->roleKey());
+        $map = self::staffMap($request->user()->roleKey(), $hub);
 
         return view('hotspots.portal', $map + ['map' => $map]);
     }
@@ -42,25 +43,39 @@ class HotspotController extends Controller
     }
 
     /** Zones plus the staff layers. $role is 'police' or 'inspector'. */
-    public static function staffMap(string $role): array
+    public static function staffMap(string $role, HubApiService $hub): array
     {
         [$zones, $zonesError] = self::zones();
 
-        [$accidents, $accidentsError] = Databases::attempt('reports', fn ($db) => $db->table('ACCIDENT_REPORT as r')
-            ->join('ACCIDENT_LOCATION as l', 'l.report_id', '=', 'r.report_id')
-            ->where('r.status', 'Verified')
-            ->where('r.date_submitted', '>=', now()->subYear())
-            ->orderByDesc('r.date_submitted')
-            ->get(['r.report_id', 'r.report_type', 'r.date_submitted', 'r.latitude', 'r.longitude', 'l.location_description']), collect());
+        try {
+    $accidentResponse = $hub->query('mssql', 'dashboard_verified_accidents');
 
+    $accidents = collect($accidentResponse['rows'] ?? [])
+        ->map(fn ($row) => (object) $row);
+
+    $accidentsError = null;
+} catch (\Throwable $e) {
+    $accidents = collect();
+    $accidentsError = $e->getMessage();
+}
         // Hazards with a repair still open (PostgreSQL: lowercase table names).
-        [$hazards, $hazardsError] = Databases::attempt('inspections', fn ($db) => $db->table('hazard_record as h')
-            ->join('corrective_action as a', 'a.hazard_id', '=', 'h.hazard_id')
-            ->where('a.action_status', '<>', 'Completed')
-            ->distinct()
-            ->get(['h.hazard_id', 'h.hazard_type', 'h.severity_level', 'h.latitude', 'h.longitude']), collect());
+        try {
+    $hazardResponse = $hub->query('pg2', 'dashboard_open_hazards');
 
-        [$planned, $plannedError, $unplotted] = $role === 'inspector' ? self::scheduledInspections() : [...self::plannedPatrols(), 0];
+    $hazards = collect($hazardResponse['rows'] ?? [])
+        ->map(fn ($row) => (object) $row);
+
+    $hazardsError = null;
+} catch (\Throwable $e) {
+    $hazards = collect();
+    $hazardsError = $e->getMessage();
+}
+        if ($role === 'inspector') {
+    [$planned, $plannedError, $unplotted] = self::scheduledInspections($hub);
+} else {
+    [$planned, $plannedError] = self::plannedPatrols($hub);
+    $unplotted = 0;
+}
         $plannedLabel = $role === 'inspector' ? 'Scheduled inspections' : 'Planned patrols';
 
         return [
@@ -91,13 +106,19 @@ class HotspotController extends Controller
         ];
     }
 
-    private static function plannedPatrols(): array
+    private static function plannedPatrols(HubApiService $hub): array
     {
-        [$patrols, $error] = Databases::attempt('enforcement', fn ($db) => $db->table('enforcement_activity')
-            ->whereIn('status', ['Planned', 'Ongoing'])
-            ->orderBy('start_time')
-            ->get(['activity_id', 'activity_name', 'start_time', 'status', 'latitude', 'longitude']), collect());
+        try {
+    $patrolResponse = $hub->query('pg', 'dashboard_planned_patrols');
 
+    $patrols = collect($patrolResponse['rows'] ?? [])
+        ->map(fn ($row) => (object) $row);
+
+    $error = null;
+} catch (\Throwable $e) {
+    $patrols = collect();
+    $error = $e->getMessage();
+}
         return [$patrols->map(fn ($p) => [
             'lat' => (float) $p->latitude, 'lng' => (float) $p->longitude,
             'title' => "{$p->activity_id}: {$p->activity_name}",
@@ -110,20 +131,37 @@ class HotspotController extends Controller
      * accident behind its case (Case DB, then the report's coordinates in SQL Server). Routine inspections
      * have no case and so no point; the count of those is returned so the page can say so.
      */
-    private static function scheduledInspections(): array
+    private static function scheduledInspections(HubApiService $hub): array
     {
-        [$schedules, $error] = Databases::attempt('inspections', fn ($db) => $db->table('inspection_schedule')
-            ->whereIn('status', ['Scheduled', 'In Progress'])
-            ->orderBy('inspection_date')
-            ->get(['schedule_id', 'inspection_date', 'location_area', 'status', 'case_id']), collect());
+        try {
+    $scheduleResponse = $hub->query('pg2', 'dashboard_scheduled_inspections');
+
+    $schedules = collect($scheduleResponse['rows'] ?? [])
+        ->map(fn ($row) => (object) $row);
+
+    $error = null;
+} catch (\Throwable $e) {
+    $schedules = collect();
+    $error = $e->getMessage();
+}
 
         $caseIds = $schedules->pluck('case_id')->filter()->unique();
         [$locations] = $caseIds->isEmpty() ? [collect()] : Databases::attempt('cases', fn ($db) => $db->table('ACCIDENT_CASE')
             ->whereIn('case_id', $caseIds)->pluck('location_id', 'case_id'), collect());
-        [$points] = $locations->isEmpty() ? [collect()] : Databases::attempt('reports', fn ($db) => $db->table('ACCIDENT_LOCATION as l')
-            ->join('ACCIDENT_REPORT as r', 'r.report_id', '=', 'l.report_id')
-            ->whereIn('l.location_id', $locations->values())
-            ->get(['l.location_id', 'r.latitude', 'r.longitude'])->keyBy('location_id'), collect());
+        if ($locations->isEmpty()) {
+    $points = collect();
+} else {
+    try {
+        $locationResponse = $hub->query('mssql', 'dashboard_accident_locations');
+
+        $points = collect($locationResponse['rows'] ?? [])
+            ->map(fn ($row) => (object) $row)
+            ->keyBy('location_id')
+            ->only($locations->values()->all());
+    } catch (\Throwable $e) {
+        $points = collect();
+    }
+}
 
         $plotted = $schedules->map(function ($s) use ($locations, $points) {
             $point = $points[$locations[$s->case_id] ?? ''] ?? null;

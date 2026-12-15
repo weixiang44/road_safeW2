@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Support\Audit;
 use App\Support\Databases;
 use App\Support\Identity;
-use App\Support\NextId;
 use App\Support\Offenders;
 use App\Support\People;
 use Illuminate\Http\RedirectResponse;
@@ -17,6 +16,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -33,127 +33,286 @@ class ViolationController extends Controller
     public const OUTCOME_STATUS_STORED = 'Pending';
     public const EVIDENCE_TYPES = ['Photo', 'Speed camera reading', 'Breathalyser result', 'Document'];
 
-    public function index(Request $request): View
-    {
-        $type = $request->query('type');
-        $outcome = in_array($request->query('outcome'), [...self::OUTCOME_TYPES, 'none'], true) ? $request->query('outcome') : null;
-        $source = in_array($request->query('source'), ['patrol', 'case'], true) ? $request->query('source') : null;
-        $search = trim((string) $request->query('q', ''));
+    
+public function index(Request $request, \App\Services\HubApiService $hub): View
+{
+    $type = $request->query('type');
+    $outcome = in_array($request->query('outcome'), [...self::OUTCOME_TYPES, 'none'], true)
+        ? $request->query('outcome') : null;
+    $source = in_array($request->query('source'), ['patrol', 'case'], true)
+        ? $request->query('source') : null;
+    $search = trim((string) $request->query('q', ''));
 
-        [$data, $error] = Databases::attempt('enforcement', function ($db) use ($type, $outcome, $source, $search) {
-            $query = $db->table('traffic_violation as v')
-                ->join('violation_type as t', 't.violation_type_id', '=', 'v.violation_type_id')
-                ->leftJoin('enforcement_outcome as o', 'o.violation_id', '=', 'v.violation_id')
-                ->leftJoin('enforcement_activity as a', 'a.activity_id', '=', 'v.activity_id')
-                ->select(['v.violation_id', 'v.violation_date', 'v.case_id', 'v.activity_id', 'v.identity_id',
-                    't.violation_name', 'o.outcome_type', 'a.activity_name'])
-                ->orderByDesc('v.violation_date');
+    $data = null;
+    $error = null;
 
-            if ($type) {
-                $query->where('v.violation_type_id', $type);
-            }
-            if ($outcome === 'none') {
-                $query->whereNull('o.outcome_id');
-            } elseif ($outcome) {
-                $query->where('o.outcome_type', $outcome);
-            }
-            if ($source === 'patrol') {
-                $query->whereNotNull('v.activity_id');
-            } elseif ($source === 'case') {
-                $query->whereNotNull('v.case_id');
-            }
-            if ($search !== '') {
-                // Names and plates are in the Case database, so match those there first.
-                $people = Offenders::matching($search);
-                $query->where(fn ($q) => $q->where('v.violation_id', 'ilike', "%{$search}%")
-                    ->orWhere('v.case_id', 'ilike', "%{$search}%")
-                    ->orWhereIn('v.identity_id', $people)
-                    ->orWhere('a.activity_name', 'ilike', "%{$search}%"));
-            }
+    try {
+        // Retrieve violation records and offence types from PostgreSQL through the Hub API.
+        $response = $hub->query('pg', 'traffic_violation_list');
+        $typeResponse = $hub->query('pg', 'violation_type_list');
 
-            $violations = $query->paginate(20)->withQueryString();
-            Offenders::attach($violations->items());
+        abort_unless(($response['ok'] ?? false), 502, 'Unable to retrieve traffic violations.');
+        abort_unless(($typeResponse['ok'] ?? false), 502, 'Unable to retrieve violation types.');
 
-            return [
-                'violations' => $violations,
-                'types' => $db->table('violation_type')->orderBy('violation_type_id')->pluck('violation_name', 'violation_type_id'),
-            ];
-        });
+        $violations = collect($response['rows'] ?? [])
+            ->map(fn ($row) => (object) $row);
 
-        return view('police.violations.index', compact('data', 'error', 'type', 'outcome', 'source', 'search'));
-    }
+        $types = collect($typeResponse['rows'] ?? [])
+            ->pluck('violation_name', 'violation_type_id');
 
-    public function show(string $violationId): View
-    {
-        $db = DB::connection('enforcement');
-        $violation = $db->table('traffic_violation as v')
-            ->join('violation_type as t', 't.violation_type_id', '=', 'v.violation_type_id')
-            ->leftJoin('enforcement_activity as a', 'a.activity_id', '=', 'v.activity_id')
-            ->where('v.violation_id', $violationId)
-            ->first(['v.*', 't.violation_name', 't.description as type_description', 'a.activity_name', 'a.status as activity_status']);
-        abort_if(! $violation, 404, "Violation {$violationId} does not exist.");
-        Offenders::attach([$violation]);
-
-        $evidence = $db->table('violation_evidence')->where('violation_id', $violationId)->orderBy('uploaded_at')->get();
-        $outcomes = $db->table('enforcement_outcome')->where('violation_id', $violationId)->orderBy('outcome_date')->get();
-
-        // The offender and case come from the Case database (MySQL).
-        [$offender, $offenderError] = $violation->identity_id || $violation->case_id
-            ? Databases::attempt('cases', fn ($c) => [
-                'person' => $violation->identity_id ? $c->table('INVOLVED_PERSON as p')
-                    ->join('PERSON_ROLE_LOOKUP as r', 'r.person_role_id', '=', 'p.person_role_id')
-                    ->where('p.identity_id', $violation->identity_id)
-                    ->first(['p.identity_id', 'p.full_name', 'p.contact_info', 'p.vehicle_plate_number_id', 'r.role_name']) : null,
-                'case' => $violation->case_id ? $c->table('ACCIDENT_CASE')->where('case_id', $violation->case_id)->first(['case_id', 'case_name']) : null,
-            ])
-            : [null, null];
-
-        $names = People::names($outcomes->pluck('recorded_by_traffic_police_id'));
-
-        return view('police.violations.show', compact('violation', 'evidence', 'outcomes', 'offender', 'offenderError', 'names'));
-    }
-
-    /** A roadside violation recorded during a patrol. */
-    public function storeForPatrol(Request $request, string $activityId): RedirectResponse
-    {
-        $db = DB::connection('enforcement');
-        $activity = $db->table('enforcement_activity')->where('activity_id', $activityId)->first();
-        abort_if(! $activity, 404);
-        if (! in_array($activity->status, ['Ongoing', 'Completed'], true)) {
-            return back()->with('error', "Start {$activityId} before recording violations. It is {$activity->status} now.");
+        // Apply the existing filters.
+        if ($type) {
+            $violations = $violations->filter(
+                fn ($v) => (string) $v->violation_type_id === (string) $type
+            );
         }
 
-        $plate = strtoupper(preg_replace('/\s+/', ' ', trim((string) $request->input('vehicle_plate'))));
-        $request->merge(['vehicle_plate' => $plate ?: null,
-            'contact_info' => $request->filled('contact_info') ? Identity::normalisePhone($request->input('contact_info')) : null]);
+        if ($outcome === 'none') {
+            $violations = $violations->filter(fn ($v) => empty($v->outcome_type));
+        } elseif ($outcome) {
+            $violations = $violations->filter(
+                fn ($v) => $v->outcome_type === $outcome
+            );
+        }
+
+        if ($source === 'patrol') {
+            $violations = $violations->filter(fn ($v) => ! empty($v->activity_id));
+        } elseif ($source === 'case') {
+            $violations = $violations->filter(fn ($v) => ! empty($v->case_id));
+        }
+
+        if ($search !== '') {
+            $people = Offenders::matching($search);
+            $needle = mb_strtolower($search);
+
+            $violations = $violations->filter(function ($v) use ($needle, $people) {
+                return str_contains(mb_strtolower((string) $v->violation_id), $needle)
+                    || str_contains(mb_strtolower((string) $v->case_id), $needle)
+                    || str_contains(mb_strtolower((string) $v->activity_name), $needle)
+                    || $people->contains($v->identity_id);
+            });
+        }
+
+        $violations = $violations->sortByDesc('violation_date')->values();
+
+        $perPage = 20;
+        $currentPage = LengthAwarePaginator::resolveCurrentPage();
+        $total = $violations->count();
+
+        $pageItems = $violations
+            ->slice(($currentPage - 1) * $perPage, $perPage)
+            ->values();
+
+        // Reuse the existing Case database lookup for offender names and plates.
+        Offenders::attach($pageItems);
+
+        $paginated = new LengthAwarePaginator(
+            $pageItems,
+            $total,
+            $perPage,
+            $currentPage,
+            [
+                'path' => LengthAwarePaginator::resolveCurrentPath(),
+                'query' => $request->query(),
+            ]
+        );
+
+        $data = [
+            'violations' => $paginated,
+            'types' => $types,
+        ];
+    } catch (\Throwable $e) {
+        report($e);
+        $error = 'Unable to load traffic violations from the Hub API. Please try again.';
+    }
+
+    return view('police.violations.index', compact(
+        'data', 'error', 'type', 'outcome', 'source', 'search'
+    ));
+}
+
+public function show(string $violationId): View
+{
+    $hub = app(\App\Services\HubApiService::class);
+    $params = ['violation_id' => $violationId];
+
+    try {
+        $response = $hub->query('pg', 'traffic_violation_detail', $params);
+
+        if (! ($response['ok'] ?? false) || ! is_array($response['rows'] ?? null)) {
+            throw new \RuntimeException('The hub did not return violation details.');
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        abort(503, 'Violation details are temporarily unavailable.');
+    }
+
+    $row = $response['rows'][0] ?? null;
+    abort_if(! $row, 404, "Violation {$violationId} does not exist.");
+
+    $violation = (object) $row;
+    Offenders::attach([$violation]);
+
+    $unavailable = [];
+
+    $loadRelated = function (string $query, string $label) use ($hub, $params, &$unavailable) {
+        try {
+            $response = $hub->query('pg', $query, $params);
+
+            if (! ($response['ok'] ?? false) || ! is_array($response['rows'] ?? null)) {
+                throw new \RuntimeException("The hub did not return {$label}.");
+            }
+
+            return collect($response['rows'])->map(fn ($row) => (object) $row);
+        } catch (\Throwable $e) {
+            report($e);
+            $unavailable[] = $label;
+
+            return collect();
+        }
+    };
+
+    $evidence = $loadRelated('violation_evidence_by_violation', 'evidence');
+    $outcomes = $loadRelated('violation_outcomes_by_violation', 'outcomes');
+
+    $identityId = $violation->identity_id ?? null;
+    $caseId = $violation->case_id ?? null;
+
+    [$offender, $offenderError] = $identityId || $caseId
+        ? Databases::attempt('cases', fn ($db) => [
+            'person' => $identityId ? $db->table('INVOLVED_PERSON as p')
+                ->join('PERSON_ROLE_LOOKUP as r', 'r.person_role_id', '=', 'p.person_role_id')
+                ->where('p.identity_id', $identityId)
+                ->first([
+                    'p.identity_id',
+                    'p.full_name',
+                    'p.contact_info',
+                    'p.vehicle_plate_number_id',
+                    'r.role_name',
+                ]) : null,
+            'case' => $caseId ? $db->table('ACCIDENT_CASE')
+                ->where('case_id', $caseId)
+                ->first(['case_id', 'case_name']) : null,
+        ])
+        : [null, null];
+
+    $names = People::names($outcomes->pluck('recorded_by_traffic_police_id'));
+
+    if ($unavailable) {
+        session()->now(
+            'error',
+            'Could not load '.implode(' and ', $unavailable).'. Reload before adding more records.'
+        );
+    }
+
+    return view('police.violations.show', compact(
+        'violation',
+        'evidence',
+        'outcomes',
+        'offender',
+        'offenderError',
+        'names'
+    ));
+}
+
+    /** A roadside violation recorded during a patrol. */
+public function storeForPatrol(Request $request, string $activityId): RedirectResponse
+{
+    $hub = app(\App\Services\HubApiService::class);
+
+    try {
+        $activityResponse = $hub->query('pg', 'enforcement_activity_detail', [
+            'activity_id' => $activityId,
+        ]);
+
+        if (! ($activityResponse['ok'] ?? false)) {
+            throw new \RuntimeException('The hub could not load the enforcement activity.');
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->with(
+            'error',
+            'The enforcement activity could not be loaded. Please try again.'
+        );
+    }
+
+    $activityRow = $activityResponse['rows'][0] ?? null;
+    abort_if(! $activityRow, 404);
+
+    $activity = (object) $activityRow;
+
+    if (! in_array($activity->status, ['Ongoing', 'Completed'], true)) {
+        return back()->with(
+            'error',
+            "Start {$activityId} before recording violations. It is {$activity->status} now."
+        );
+    }
+
+    $plate = strtoupper(preg_replace('/\s+/', ' ', trim((string) $request->input('vehicle_plate'))));
+    $request->merge([
+        'vehicle_plate' => $plate ?: null,
+        'contact_info' => $request->filled('contact_info')
+            ? Identity::normalisePhone($request->input('contact_info'))
+            : null,
+    ]);
+
+    try {
+        $rules = $this->rules($request);
         $cases = DB::connection('cases');
-        $knownVehicle = $plate !== '' && $cases->table('INVOLVED_VEHICLE')->where('vehicle_plate_number_id', $plate)->exists();
-        $newVehicle = $plate !== '' && ! $knownVehicle;
+        $knownVehicle = $plate !== '' && $cases->table('INVOLVED_VEHICLE')
+            ->where('vehicle_plate_number_id', $plate)
+            ->exists();
+        $startTime = Carbon::parse($activity->start_time);
+    } catch (\Throwable $e) {
+        report($e);
 
-        $data = $request->validateWithBag('violation', $this->rules($request) + [
-            'offender_name' => ['required', 'string', 'min:3', 'max:150', 'regex:'.Identity::NAME_PATTERN],
-            'person_role' => ['required', Rule::in(['Driver', 'Rider', 'Pedestrian'])],
-            'contact_info' => ['nullable', 'string', 'max:'.Identity::PHONE_MAX, 'regex:'.Identity::PHONE_PATTERN],
-            'vehicle_plate' => [Rule::requiredIf($request->input('person_role') !== 'Pedestrian'), 'nullable', 'string', 'max:20', 'regex:/^[A-Z0-9 ]+$/'],
-            'vehicle_type_id' => [Rule::requiredIf($newVehicle), 'nullable', Rule::exists('cases.VEHICLE_TYPE_LOOKUP', 'vehicle_type_id')],
-            'vehicle_model' => [Rule::requiredIf($newVehicle), 'nullable', 'string', 'max:100'],
-            'violation_date' => ['required', 'date', 'after_or_equal:'.Carbon::parse($activity->start_time)->format('Y-m-d H:i'), 'before_or_equal:now'],
-        ], [
-            'violation_date.after_or_equal' => 'The time must be during the activity, which started '.Carbon::parse($activity->start_time)->format('j M, g:i a').'.',
-            'violation_date.before_or_equal' => 'The time cannot be in the future.',
-            'offender_name.required' => 'Enter the name of the person stopped, as on their IC or licence.',
-            'offender_name.regex' => 'The name can only have letters, spaces and . \' @ / -',
-            'contact_info.regex' => 'Enter a mobile number of 10 to 15 digits, for example 012-3456789.',
-            'vehicle_plate.required' => 'Enter the plate of the vehicle they were driving or riding.',
-            'vehicle_plate.regex' => 'Use letters, numbers and spaces only, e.g. MCD 4821.',
-            'vehicle_model.required' => 'This plate is new to RoadSafe, so enter the vehicle model.',
-        ] + self::RULE_MESSAGES);
+        return back()->withInput()->with(
+            'error',
+            'The offence types or case database could not be loaded. Please try again.'
+        );
+    }
 
-        // Someone stopped on patrol is not in an accident case, so they (and a vehicle RoadSafe has not
-        // seen before) are added to the Case database with no case. The violation then points at them.
-        $identityId = $cases->transaction(function ($c) use ($data, $newVehicle, $activity, $activityId) {
+    $newVehicle = $plate !== '' && ! $knownVehicle;
+
+    $data = $request->validateWithBag('violation', $rules + [
+        'offender_name' => ['required', 'string', 'min:3', 'max:150', 'regex:'.Identity::NAME_PATTERN],
+        'person_role' => ['required', Rule::in(['Driver', 'Rider', 'Pedestrian'])],
+        'contact_info' => ['nullable', 'string', 'max:'.Identity::PHONE_MAX, 'regex:'.Identity::PHONE_PATTERN],
+        'vehicle_plate' => [
+            Rule::requiredIf($request->input('person_role') !== 'Pedestrian'),
+            'nullable', 'string', 'max:20', 'regex:/^[A-Z0-9 ]+$/',
+        ],
+        'vehicle_type_id' => [
+            Rule::requiredIf($newVehicle),
+            'nullable',
+            Rule::exists('cases.VEHICLE_TYPE_LOOKUP', 'vehicle_type_id'),
+        ],
+        'vehicle_model' => [Rule::requiredIf($newVehicle), 'nullable', 'string', 'max:100'],
+        'violation_date' => [
+            'required', 'date',
+            'after_or_equal:'.$startTime->format('Y-m-d H:i'),
+            'before_or_equal:now',
+        ],
+    ], [
+        'violation_date.after_or_equal' => 'The time must be during the activity, which started '.$startTime->format('j M, g:i a').'.',
+        'violation_date.before_or_equal' => 'The time cannot be in the future.',
+        'offender_name.required' => 'Enter the name of the person stopped, as on their IC or licence.',
+        'offender_name.regex' => 'The name can only have letters, spaces and . \' @ / -',
+        'contact_info.regex' => 'Enter a mobile number of 10 to 15 digits, for example 012-3456789.',
+        'vehicle_plate.required' => 'Enter the plate of the vehicle they were driving or riding.',
+        'vehicle_plate.regex' => 'Use letters, numbers and spaces only, e.g. MCD 4821.',
+        'vehicle_model.required' => 'This plate is new to RoadSafe, so enter the vehicle model.',
+    ] + self::RULE_MESSAGES);
+
+    try {
+        $description = json_encode($data['description'] ?? null, JSON_THROW_ON_ERROR);
+        $violationDate = Carbon::parse($data['violation_date'])->toDateTimeString();
+
+        $identityId = $cases->transaction(function ($db) use ($data, $newVehicle, $activity, $activityId) {
             if ($newVehicle) {
-                $c->table('INVOLVED_VEHICLE')->insert([
+                $db->table('INVOLVED_VEHICLE')->insert([
                     'vehicle_plate_number_id' => $data['vehicle_plate'],
                     'vehicle_model' => $data['vehicle_model'],
                     'damage_status' => 'None',
@@ -161,39 +320,62 @@ class ViolationController extends Controller
                     'case_id' => null,
                 ]);
             }
-            $id = NextId::for($c, 'INVOLVED_PERSON', 'identity_id', 'PER');
-            $c->table('INVOLVED_PERSON')->insert([
+
+            $id = NextId::for($db, 'INVOLVED_PERSON', 'identity_id', 'PER');
+
+            $db->table('INVOLVED_PERSON')->insert([
                 'identity_id' => $id,
                 'full_name' => $data['offender_name'],
                 'contact_info' => $data['contact_info'] ?? null,
                 'description' => 'Stopped during '.Str::lower($activity->activity_type).' '.$activityId,
                 'vehicle_plate_number_id' => $data['vehicle_plate'] ?? null,
-                'legal_status_id' => $c->table('LEGAL_STATUS_LOOKUP')->where('legal_status_name', 'Under investigation')->value('legal_status_id'),
-                'injury_status_id' => $c->table('INJURY_STATUS_LOOKUP')->where('injury_status_name', 'None')->value('injury_status_id'),
-                'person_role_id' => $c->table('PERSON_ROLE_LOOKUP')->where('role_name', $data['person_role'])->value('person_role_id'),
+                'legal_status_id' => $db->table('LEGAL_STATUS_LOOKUP')
+                    ->where('legal_status_name', 'Under investigation')->value('legal_status_id'),
+                'injury_status_id' => $db->table('INJURY_STATUS_LOOKUP')
+                    ->where('injury_status_name', 'None')->value('injury_status_id'),
+                'person_role_id' => $db->table('PERSON_ROLE_LOOKUP')
+                    ->where('role_name', $data['person_role'])->value('person_role_id'),
                 'case_id' => null,
             ]);
 
             return $id;
         });
 
-        try {
-            $violationId = $this->create($db, $data + ['activity_id' => $activityId, 'case_id' => null, 'identity_id' => $identityId]);
-        } catch (\Throwable $e) {
-            // The two databases are on different servers; undo the person if the violation could not be saved.
-            $cases->table('INVOLVED_PERSON')->where('identity_id', $identityId)->delete();
-            if ($newVehicle) {
-                $cases->table('INVOLVED_VEHICLE')->where('vehicle_plate_number_id', $data['vehicle_plate'])->whereNull('case_id')->delete();
-            }
-            throw $e;
-        }
+        $response = $hub->postAction('pg', 'record_patrol_violation', [
+            'violation_type_id' => $data['violation_type_id'],
+            'identity_id' => $identityId,
+            'activity_id' => $activityId,
+            'violation_date' => $violationDate,
+            'description_json' => $description,
+        ]);
 
-        return redirect()->route('police.violations.show', $violationId)
-            ->with('success', "{$violationId} recorded. Add evidence and the outcome below.");
+        $violationId = $response['returned'] ?? null;
+
+        if (! ($response['ok'] ?? false) || ! is_string($violationId) || $violationId === '') {
+            throw new \RuntimeException('The hub did not return a patrol violation ID.');
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->with(
+            'error',
+            'Recording could not be confirmed. Check the patrol’s violation list before submitting again.'
+        );
     }
 
+    Audit::log(
+        'Record violation',
+        'Traffic Enforcement',
+        $violationId,
+        $data['offender_name']
+    );
+
+    return redirect()->route('police.violations.show', $violationId)
+        ->with('success', "{$violationId} recorded. Add evidence and the outcome below.");
+}
+
     /** A violation found while investigating an accident case; the offender is a person in that case. */
-    public function storeForCase(Request $request, string $caseId): RedirectResponse
+    public function storeForCase(Request $request, string $caseId, \App\Services\HubApiService $hub): RedirectResponse
     {
         // The case and the person live in the Case database (MySQL); check both before writing to PostgreSQL.
         $cases = DB::connection('cases');
@@ -206,89 +388,233 @@ class ViolationController extends Controller
             'violation_date' => ['required', 'date', 'before_or_equal:now'],
         ], ['identity_id.exists' => 'Choose a person recorded in this case.'] + self::RULE_MESSAGES);
 
-        $violationId = $this->create(DB::connection('enforcement'), $data + [
-            'activity_id' => null, 'case_id' => $caseId,
-            'offender_name' => $cases->table('INVOLVED_PERSON')->where('identity_id', $data['identity_id'])->value('full_name'),
-        ]);
-
-        return redirect()->route('police.violations.show', $violationId)
-            ->with('success', "{$violationId} recorded against case {$caseId}. Add the outcome below.");
-    }
-
-    public function addEvidence(Request $request, string $violationId): RedirectResponse
-    {
-        $db = DB::connection('enforcement');
-        abort_unless($db->table('traffic_violation')->where('violation_id', $violationId)->exists(), 404);
-        $data = $request->validateWithBag('evidence', [
-            'evidence_type' => ['required', Rule::in(self::EVIDENCE_TYPES)],
-            'description' => ['nullable', 'string', 'max:500'],
-            'file' => CaseController::FILE_RULE,
-        ], ['file.max' => 'The file must be 20 MB or smaller.', 'file.mimes' => 'Upload a photo (JPG, PNG, WebP) or a PDF.']);
-
-        $evidenceId = NextId::for($db, 'violation_evidence', 'violation_evidence_id', 'VEV');
-        $path = $request->file('file')->storeAs("violations/{$violationId}", $evidenceId.'.'.$request->file('file')->extension(), 'local');
+        $offenderName = $cases->table('INVOLVED_PERSON')
+            ->where('case_id', $caseId)
+            ->where('identity_id', $data['identity_id'])
+            ->value('full_name');
 
         try {
-            $db->table('violation_evidence')->insert([
-                'violation_evidence_id' => $evidenceId,
-                'violation_id' => $violationId,
-                'description' => $data['description'] ?? null,
-                'file_path' => $path,
-                'evidence_type' => $data['evidence_type'],
-                'uploaded_at' => now(),
+            $result = $hub->postAction('pg', 'record_case_violation', [
+                'case_id' => $caseId,
+                'violation_type_id' => $data['violation_type_id'],
+                'identity_id' => $data['identity_id'],
+                'violation_date' => Carbon::parse($data['violation_date'])->toDateTimeString(),
+                'description_json' => json_encode(
+                    $data['description'] ?? null,
+                    JSON_THROW_ON_ERROR
+                ),
             ]);
+
+            $violationId = $result['returned'] ?? null;
+            if (! ($result['ok'] ?? false) || ! is_string($violationId) || $violationId === '') {
+                throw new \RuntimeException('The hub did not return a violation ID.');
+            }
         } catch (\Throwable $e) {
-            Storage::disk('local')->delete($path);
-            throw $e;
+            report($e);
+
+            return back()->withInput()->with(
+                'error',
+                'Recording could not be confirmed. Check the case’s Traffic violations list before submitting again.'
+            );
         }
 
-        return back()->with('success', "Evidence {$evidenceId} uploaded.");
+        Audit::log('Record violation', 'Traffic Enforcement', $violationId, $offenderName);
+
+        return redirect()->route('police.violations.show', $violationId)
+    ->with('success', "{$violationId} recorded against case {$caseId}. Add the outcome below.");
     }
 
-    public function evidenceFile(string $violationId, string $evidenceId): StreamedResponse
-    {
-        $item = DB::connection('enforcement')->table('violation_evidence')
-            ->where('violation_id', $violationId)->where('violation_evidence_id', $evidenceId)->first();
-        abort_if(! $item || ! Storage::disk('local')->exists($item->file_path), 404, 'This evidence file is not on this server.');
+public function addEvidence(Request $request, string $violationId): RedirectResponse
+{
+    $data = $request->validateWithBag('evidence', [
+        'evidence_type' => ['required', Rule::in(self::EVIDENCE_TYPES)],
+        'description' => ['nullable', 'string', 'max:500'],
+        'file' => CaseController::FILE_RULE,
+    ], [
+        'file.max' => 'The file must be 20 MB or smaller.',
+        'file.mimes' => 'Upload a photo (JPG, PNG, WebP) or a PDF.',
+    ]);
 
-        return Storage::disk('local')->response($item->file_path);
-    }
+    try {
+        $hub = app(\App\Services\HubApiService::class);
+        $idResponse = $hub->query('pg', 'generate_violation_evidence_id');
+        $evidenceId = $idResponse['rows'][0]['violation_evidence_id'] ?? null;
 
-    public function addOutcome(Request $request, string $violationId): RedirectResponse
-    {
-        $db = DB::connection('enforcement');
-        abort_unless($db->table('traffic_violation')->where('violation_id', $violationId)->exists(), 404);
-        $data = $request->validateWithBag('outcome', [
-            'outcome_type' => ['required', Rule::in(self::OUTCOME_TYPES)],
-            'description' => ['nullable', 'string', 'max:500'],
+        if (! ($idResponse['ok'] ?? false) || ! is_string($evidenceId) || $evidenceId === '') {
+            throw new \RuntimeException('The hub did not return an evidence ID.');
+        }
+
+        $description = json_encode($data['description'] ?? null, JSON_THROW_ON_ERROR);
+        $file = $request->file('file');
+        $filename = $evidenceId.'-'.Str::uuid().'.'.$file->extension();
+        $path = $file->storeAs("violations/{$violationId}", $filename, 'local');
+
+        if (! $path) {
+            throw new \RuntimeException('The evidence file could not be stored.');
+        }
+
+        $response = $hub->postAction('pg', 'record_violation_evidence', [
+            'violation_evidence_id' => $evidenceId,
+            'violation_id' => $violationId,
+            'description_json' => $description,
+            'file_path' => $path,
+            'evidence_type' => $data['evidence_type'],
+            'uploaded_at' => now()->toDateTimeString(),
+            'check_violation_id' => $violationId,
         ]);
 
-        $outcomeId = NextId::for($db, 'enforcement_outcome', 'outcome_id', 'OUT');
-        $db->table('enforcement_outcome')->insert($data + [
-            'outcome_id' => $outcomeId,
-            'outcome_status' => self::OUTCOME_STATUS_STORED,
-            'outcome_date' => now(),
-            'recorded_by_traffic_police_id' => $request->user()->user_id,
+        if (! ($response['ok'] ?? false)) {
+            throw new \RuntimeException('The hub did not confirm the evidence write.');
+        }
+
+        if (empty($response['returned'])) {
+            Storage::disk('local')->delete($path);
+
+            return back()->withInput()->with(
+                'error',
+                'No evidence was recorded. Check that the violation still exists.'
+            );
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->with(
+            'error',
+            'The upload could not be confirmed. Check the evidence list before retrying. If you retry, select the file again.'
+        );
+    }
+
+    return back()->with('success', "Evidence {$evidenceId} uploaded.");
+}
+
+public function evidenceFile(string $violationId, string $evidenceId): StreamedResponse
+{
+    try {
+        $hub = app(\App\Services\HubApiService::class);
+        $response = $hub->query('pg', 'violation_evidence_by_violation', [
             'violation_id' => $violationId,
         ]);
 
-        Audit::log('Record outcome', 'Traffic Enforcement', $violationId, $data['outcome_type']);
+        if (! ($response['ok'] ?? false)) {
+            throw new \RuntimeException('The hub could not load the evidence records.');
+        }
+    } catch (\Throwable $e) {
+        report($e);
 
-        return back()->with('success', "Outcome recorded: {$data['outcome_type']}.");
+        abort(503, 'Evidence details are temporarily unavailable.');
     }
+
+    $item = collect($response['rows'] ?? [])
+        ->firstWhere('violation_evidence_id', $evidenceId);
+    $path = $item['file_path'] ?? null;
+
+    abort_if(! is_string($path) || $path === '', 404, 'Evidence record not found.');
+
+    try {
+        $disk = Storage::disk('local');
+        $exists = $disk->exists($path);
+
+        if ($exists) {
+            $contentType = $disk->mimeType($path) ?: 'application/octet-stream';
+            $stream = $disk->readStream($path);
+
+            if (! is_resource($stream)) {
+                throw new \RuntimeException('Could not open the evidence file.');
+            }
+        }
+    } catch (\Throwable $e) {
+        report($e);
+
+        abort(503, 'The evidence file could not be read. Please try again later.');
+    }
+
+    abort_unless($exists, 404, 'Evidence file is not available on this server.');
+
+    return response()->stream(static function () use ($stream): void {
+        try {
+            fpassthru($stream);
+        } finally {
+            fclose($stream);
+        }
+    }, 200, [
+        'Content-Type' => $contentType,
+        'Content-Disposition' => 'inline',
+        'Cache-Control' => 'private, no-store',
+    ]);
+}
+    
+public function addOutcome(Request $request, string $violationId): RedirectResponse
+{
+    $data = $request->validateWithBag('outcome', [
+        'outcome_type' => ['required', Rule::in(self::OUTCOME_TYPES)],
+        'description' => ['nullable', 'string', 'max:500'],
+    ]);
+
+    try {
+        $hub = app(\App\Services\HubApiService::class);
+
+        $response = $hub->postAction('pg', 'record_enforcement_outcome', [
+            'outcome_type' => $data['outcome_type'],
+            'outcome_status' => self::OUTCOME_STATUS_STORED,
+            'outcome_date' => now()->toDateTimeString(),
+            'recorded_by_traffic_police_id' => $request->user()->user_id,
+            'violation_id' => $violationId,
+            'description_json' => json_encode(
+                $data['description'] ?? null,
+                JSON_THROW_ON_ERROR
+            ),
+            'check_violation_id' => $violationId,
+        ]);
+    } catch (\Throwable $e) {
+        report($e);
+
+        return back()->withInput()->with(
+            'error',
+            'Saving the outcome could not be confirmed. Check the outcome list before submitting again.'
+        );
+    }
+
+    if (! ($response['ok'] ?? false) || empty($response['returned'])) {
+        return back()->withInput()->with(
+            'error',
+            'No outcome was recorded. Check that the violation still exists.'
+        );
+    }
+
+    Audit::log(
+        'Record outcome',
+        'Traffic Enforcement',
+        $violationId,
+        $data['outcome_type']
+    );
+
+    return back()->with('success', "Outcome recorded: {$data['outcome_type']}.");
+}
 
     /** The catch-all offence type: its description must say what the offence was. */
     public const OTHERS = 'Others';
+       
+private function rules(Request $request): array
+{
+    $hub = app(\App\Services\HubApiService::class);
+    $response = $hub->query('pg', 'violation_type_list');
 
-    private function rules(Request $request): array
-    {
-        $others = DB::connection('enforcement')->table('violation_type')->where('violation_name', self::OTHERS)->value('violation_type_id');
+    abort_unless(($response['ok'] ?? false), 502, 'Unable to retrieve violation types.');
 
-        return [
-            'violation_type_id' => ['required', Rule::exists('enforcement.violation_type', 'violation_type_id')],
-            'description' => [Rule::requiredIf($others && $request->input('violation_type_id') === $others), 'nullable', 'string', 'max:500'],
-        ];
-    }
+    $types = collect($response['rows'] ?? []);
+    $others = $types->firstWhere('violation_name', self::OTHERS)['violation_type_id'] ?? null;
+    $typeIds = $types->pluck('violation_type_id')->all();
+
+    return [
+        'violation_type_id' => ['required', Rule::in($typeIds)],
+        'description' => [
+            Rule::requiredIf($others && $request->input('violation_type_id') === $others),
+            'nullable',
+            'string',
+            'max:500'
+        ],
+    ];
+}
 
     private const RULE_MESSAGES = ['description.required' => 'Describe the offence: it is required when the offence is Others.'];
 
