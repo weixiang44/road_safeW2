@@ -46,7 +46,13 @@ class CaseController extends Controller
     $search = trim((string) $request->query('q', ''));
 
     [$data, $error] = Databases::attempt('cases', function ($db) use ($user, $status, $search) {
-        $query = $db->table('vw_accident_case_summary as c');
+        $query = $db->table('vw_accident_case_summary as c')
+        ->leftJoin('vw_cases_pending_evidence as pe', 'pe.case_id', '=', 'c.case_id')
+        ->select([
+            'c.*',
+            'pe.investigation_evidence_count',
+            'pe.latest_evidence_upload',
+        ]);
 
         $assignedCases = $db->table('CASE_ASSIGNMENT')
             ->where('officer_id', $user->user_id)
@@ -113,6 +119,18 @@ class CaseController extends Controller
 
     abort_if(! $case, 404, "Case {$caseId} does not exist.");
     $this->requireOfficerOnCase($db, $caseId);
+
+    [$timeline, $timelineError] = Databases::attempt(
+    'cases',
+    fn ($db) => $db->table('vw_case_timeline')
+        ->where('case_id', $caseId)
+        ->orderByDesc('event_at')
+        ->orderBy('event_type')
+        ->orderByDesc('event_id')
+        ->limit(20)
+        ->get(),
+    collect()
+    );
 
     $assignments = $db->table('CASE_ASSIGNMENT')
         ->where('case_id', $caseId)->orderBy('assigned_date')->get();

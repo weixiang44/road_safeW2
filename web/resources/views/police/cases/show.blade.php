@@ -107,8 +107,35 @@
             @endif
         </section>
 
-        {{-- People: the same table shape as vehicles, with an Edit button per person. --}}
-        <section class="card min-w-0 xl:col-span-2" aria-labelledby="people-heading">
+        <section class="card min-w-0 p-4 xl:col-span-2" aria-labelledby="case-activity-heading">
+    <h2 id="case-activity-heading" class="font-semibold">Case activity</h2>
+
+    @if ($timelineError)
+        <p class="mt-2 text-sm text-rs-muted" role="alert">
+            Case activity could not be loaded right now.
+        </p>
+    @else
+        <ol class="mt-2 space-y-3">
+            @forelse ($timeline as $event)
+                <li>
+                    <p class="font-semibold">{{ $event->event_type }}</p>
+                    <p class="text-sm text-rs-muted">
+                        {{ $date($event->event_at) }}
+                        @if ($event->officer_id)
+                            · {{ $person($event->officer_id) }}
+                        @endif
+                    </p>
+                    <p>{{ $event->event_details }}</p>
+                </li>
+            @empty
+                <li class="text-rs-muted">No activity has been recorded for this case yet.</li>
+            @endforelse
+        </ol>
+    @endif
+</section>
+
+{{-- People: the same table shape as vehicles, with an Edit button per person. --}}
+<section class="card min-w-0 xl:col-span-2" aria-labelledby="people-heading">
             <div class="card-head">
                 <h2 id="people-heading">People involved</h2>
                 <button type="button" class="btn btn-outline btn-sm" data-dialog-open="person-dialog">Add person</button>
