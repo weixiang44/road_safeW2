@@ -251,10 +251,11 @@ class CaseController extends Controller
     $personNames = $people->pluck('full_name', 'identity_id');
 
     return view('police.cases.show', compact(
-        'case', 'assignments', 'logs', 'evidence', 'vehicles', 'people',
-        'statements', 'lookups', 'origin', 'originError', 'inspections',
-        'inspectionsError', 'violations', 'violationsError', 'violationTypes',
-        'names', 'availableOfficers', 'officerWorkloads', 'personNames',
+    'case', 'assignments', 'logs', 'evidence', 'vehicles', 'people',
+    'statements', 'lookups', 'origin', 'originError', 'inspections',
+    'inspectionsError', 'violations', 'violationsError', 'violationTypes',
+    'names', 'availableOfficers', 'officerWorkloads', 'personNames',
+    'timeline', 'timelineError',
     ));
 }
 
