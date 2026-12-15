@@ -194,7 +194,12 @@
                         <label for="add-officer">Add an officer</label>
                         <select id="add-officer" name="officer_ids[]" class="input" @error('officer_ids', 'officer') aria-invalid="true" aria-describedby="add-officer-error" @enderror>
                             <option value="">Choose an officer</option>
-                            @foreach ($availableOfficers as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                            @foreach ($availableOfficers as $id => $name)
+                            @php($openCases = (int) ($officerWorkloads[$id] ?? 0))
+                                 <option value="{{ $id }}">
+                                {{ $name }}@if ($officerWorkloads !== null) · {{ $openCases }} {{ $openCases === 1 ? 'open case' : 'open cases' }}@endif
+                            </option>
+                        @endforeach
                         </select>
                     </div>
                     <button type="submit" class="btn btn-outline"><span data-label>Add</span></button>

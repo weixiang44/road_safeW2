@@ -220,13 +220,23 @@ class CaseController extends Controller
         ->orderBy('full_name')
         ->pluck('full_name', 'user_id'), collect());
 
+    $officerWorkloads = collect();
+
+    if ($availableOfficers->isNotEmpty()) {
+        [$officerWorkloads] = Databases::attempt('cases', fn ($db) =>
+             $db->table('vw_officer_case_workload')
+                 ->whereIn('officer_id', $availableOfficers->keys()->all())
+                    ->pluck('open_case_count', 'officer_id')
+             );
+        }
+
     $personNames = $people->pluck('full_name', 'identity_id');
 
     return view('police.cases.show', compact(
         'case', 'assignments', 'logs', 'evidence', 'vehicles', 'people',
         'statements', 'lookups', 'origin', 'originError', 'inspections',
         'inspectionsError', 'violations', 'violationsError', 'violationTypes',
-        'names', 'availableOfficers', 'personNames',
+        'names', 'availableOfficers', 'officerWorkloads', 'personNames',
     ));
 }
 
