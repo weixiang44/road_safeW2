@@ -17,7 +17,9 @@ class Audit
         try {
             $db = DB::connection('users');
             $db->table('AUDIT_LOG')->insert([
-                'audit_id' => NextId::for($db, 'AUDIT_LOG', 'audit_id', 'AUD', 7),
+                'audit_id' => 'AUD'.strtoupper(
+    substr(str_replace('-', '', (string) \Illuminate\Support\Str::uuid()), 0, 17)
+),
                 'user_id' => $userId ?? auth()->id(),
                 'action' => $action,
                 'module' => $module,

@@ -18,9 +18,10 @@
             ['Maintenance', 'inspector.actions', 'traffic-cone', 'inspector.actions'],
         ],
         'it' => [
-            ['Audit trail', 'it.audit', 'scroll-text', 'it.audit*'],
-            ['Database maintenance', 'it.backups', 'database-backup', 'it.backups*'],
-        ],
+    ['Audit trail', 'it.audit', 'scroll-text', 'it.audit*'],
+    ['User management', 'it.users.index', 'users', 'it.users.*'],
+    ['Database maintenance', 'it.backups', 'database-backup', 'it.backups*'],
+],
         default => [
             ['Dashboard', 'reports.dashboard', 'layout-dashboard', 'reports.dashboard'],
             ['My reports', 'reports.mine', 'file-text', 'reports.mine|reports.show|reports.create'],

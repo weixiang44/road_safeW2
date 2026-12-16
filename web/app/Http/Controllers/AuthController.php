@@ -7,6 +7,7 @@ use App\Support\Audit;
 use App\Support\Identity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
@@ -39,7 +40,19 @@ class AuthController extends Controller
 
         $credentials = [$field => $field === 'user_id' ? $ic : strtolower($login), 'password' => $data['password']];
         if (! Auth::attempt($credentials)) {
-            Audit::log('Failed sign-in', 'User Management', null, 'Wrong password or unknown account for '.$login);
+
+    $attemptedUser = DB::connection('users')
+        ->table('USERS')
+        ->where($field, $field === 'user_id' ? $ic : strtolower($login))
+        ->first();
+
+    Audit::log(
+        'Failed sign-in',
+        'User Management',
+        $attemptedUser?->user_id,
+        'Failed login attempt for '.$login,
+        $attemptedUser?->user_id
+    );
 
             return back()->withInput($request->only('login'))
                 ->withErrors(['login' => 'That email or IC number and password do not match an account.']);
@@ -61,6 +74,11 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
         Audit::log('Sign in', 'User Management', $user->user_id, 'Signed in with '.($field === 'user_id' ? 'IC number' : 'email'));
+        
+        // Force users with temporary passwords to change their password first.
+if ($user->must_change_password) {
+    return redirect()->route('password.change');
+}
 
         // Go back to the page that asked for sign-in, but only if this role may open it.
         $intended = $request->session()->pull('url.intended');
@@ -169,4 +187,56 @@ $user = $db->transaction(function () use ($data, $request, $db) {
 
         return redirect()->route('home');
     }
+    
+    
+public function showChangePassword()
+{
+    return view('auth.change-password');
+}
+
+
+
+    
+public function updateFirstPassword(Request $request): RedirectResponse
+{
+    $request->validate([
+        'password' => [
+            'required',
+            'string',
+            'min:8',
+            'confirmed',
+            Password::min(8)->mixedCase()->numbers()->symbols(),
+        ],
+    ]);
+
+    $user = Auth::user();
+    $db = DB::connection('users');
+
+    $db->transaction(function () use ($db, $user, $request) {
+        $db->statement(
+            'SET @audit_user_id = ?, @audit_ip_address = ?',
+            [$user->user_id, $request->ip()]
+        );
+
+        try {
+            $db->table('USERS')
+                ->where('user_id', $user->user_id)
+                ->update([
+                    'password' => Hash::make($request->password),
+                    'must_change_password' => false,
+                ]);
+        } finally {
+            $db->statement(
+                'SET @audit_user_id = NULL, @audit_ip_address = NULL'
+            );
+        }
+    });
+
+    Auth::logout();
+    $request->session()->invalidate();
+    $request->session()->regenerateToken();
+
+    return redirect()->route('login')
+        ->with('success', 'Password changed successfully. Please log in again.');
+}
 }

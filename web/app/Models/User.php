@@ -44,12 +44,13 @@ class User extends Authenticatable
     protected $hidden = ['password', 'remember_token'];
 
     protected function casts(): array
-    {
-        return [
-            'created_at' => 'datetime',
-            'password' => 'hashed',
-        ];
-    }
+{
+    return [
+        'created_at' => 'datetime',
+        'password' => 'hashed',
+        'must_change_password' => 'boolean',
+    ];
+}
 
     public function roleKey(): string
     {

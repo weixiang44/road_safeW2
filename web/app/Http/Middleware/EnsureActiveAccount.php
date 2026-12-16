@@ -7,10 +7,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Signs out anyone whose account was suspended after they signed in.
- * The user row is read fresh on every request, so a suspension takes effect on the next click.
- */
 class EnsureActiveAccount
 {
     public function handle(Request $request, Closure $next): Response
@@ -25,6 +21,15 @@ class EnsureActiveAccount
             return redirect()->route('login')->withErrors([
                 'email' => 'Your account has been suspended. Contact the RoadSafe IT officer to restore it.',
             ]);
+        }
+
+        // Force users with temporary passwords to change them.
+        if (
+            $user &&
+            $user->must_change_password &&
+            !$request->routeIs('password.change', 'password.update-first', 'logout')
+        ) {
+            return redirect()->route('password.change');
         }
 
         return $next($request);

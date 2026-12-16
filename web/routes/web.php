@@ -13,6 +13,7 @@ use App\Http\Controllers\Police\PatrolController as PolicePatrols;
 use App\Http\Controllers\Police\ViolationController as PoliceViolations;
 use App\Http\Controllers\Police\ReportController as PoliceReports;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\UserManagementController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -92,6 +93,8 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
     Route::get('/', InspectorDashboard::class)->name('dashboard');
     Route::get('/map', [HotspotController::class, 'portal'])->name('map');
     Route::get('/inspections', [Inspections::class, 'index'])->name('inspections.index');
+    Route::post('/users/{userId}/reset-password', [UserManagementController::class, 'resetPassword'])
+    ->name('users.reset-password');
     Route::get('/inspections/new', [Inspections::class, 'create'])->name('inspections.create');
     Route::post('/inspections', [Inspections::class, 'store'])->name('inspections.store');
     Route::get('/inspections/{inspection}', [Inspections::class, 'show'])->name('inspections.show');
@@ -107,6 +110,18 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
 // IT officer (DFD 1.0): audit trail and database maintenance
 Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(function () {
     Route::get('/', [SystemController::class, 'audit'])->name('audit');
+    Route::put('/users/{userId}', [UserManagementController::class, 'update'])
+    ->name('users.update');
+    Route::post('/users/{userId}/toggle-status', [UserManagementController::class, 'toggleStatus'])
+    ->name('users.toggle-status');
+    Route::delete('/users/{userId}', [UserManagementController::class, 'destroy'])
+    ->name('users.destroy');
+    Route::post('/users', [UserManagementController::class, 'store'])
+    ->name('users.store');
+    Route::post('/users/{userId}/reset-password', [UserManagementController::class, 'resetPassword'])
+    ->name('users.reset-password');
+    Route::get('/users', [UserManagementController::class, 'index'])
+    ->name('users.index');
     Route::get('/audit/export', [SystemController::class, 'export'])->name('audit.export');
     Route::get('/maintenance', [BackupController::class, 'index'])->name('backups');
     Route::post('/maintenance/backups', [BackupController::class, 'store'])->name('backups.store');
@@ -116,5 +131,14 @@ Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(functio
 
 });
 
+Route::middleware(['auth'])->group(function () {
+
+    Route::get('/change-password', [AuthController::class, 'showChangePassword'])
+        ->name('password.change');
+
+    Route::post('/change-password', [AuthController::class, 'updateFirstPassword'])
+        ->name('password.update-first');
+
+});
 
     
