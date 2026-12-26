@@ -76,6 +76,7 @@ class CaseController extends Controller
         $cases = $query->orderByDesc('c.updated_date')
             ->paginate(15)
             ->withQueryString();
+            
         $leads = $db->table('CASE_ASSIGNMENT')
             ->whereIn('case_id', $cases->pluck('case_id'))
             ->where('role_in_case', 'Lead Investigator')
