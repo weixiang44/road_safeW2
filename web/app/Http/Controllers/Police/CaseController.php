@@ -311,6 +311,17 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
 
     $statusName = $result->case_status_name;
 
+    if ((int) $result->status_changed === 1) {
+        $action = match (true) {
+            $result->case_status_id === self::CLOSED => 'Close case',
+            $result->previous_status_id === self::CLOSED => 'Reopen case',
+            default => 'Change case status',
+        };
+
+        Audit::log($action, 'Accident Case', $caseId,
+            "{$result->previous_status_id} to {$result->case_status_id} ({$statusName})");
+    }
+
     $message = match (true) {
         (int) $result->status_changed === 0 =>
             "The status was already {$statusName}.",
@@ -380,6 +391,9 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
 
         return back()->withInput()->withErrors(['findings' => $unconfirmed], 'log');
     }
+
+    Audit::log('Add investigation finding', 'Accident Case', $caseId,
+        "Finding {$logId}".((int) $result->status_changed === 1 ? ' - status changed to Under Investigation' : ''));
 
     $message = (int) $result->status_changed === 1
         ? 'Finding added to the log. The case is now Under Investigation.'
@@ -476,8 +490,8 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         ], 'officer');
     }
 
+    Audit::log('Add officers', 'Accident Case', $caseId, 'Officer IDs: '.implode(', ', $ids));
     $names = People::names($ids)->values()->implode(', ');
-    Audit::log('Add officers', 'Accident Case', $caseId, $names);
 
     return back()->with('success', "Added to the case: {$names}.");
 }
@@ -557,9 +571,13 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
             $assignment = $db->table('CASE_ASSIGNMENT')
                 ->where('case_id', $caseId)
                 ->where('case_assignment_id', $assignmentId)
-                ->first(['assignment_status']);
+                ->first(['assignment_status', 'officer_id']);
 
             abort_if(! $assignment, 404);
+
+            if ($assignment->assignment_status === 'Reassigned') {
+                return null;
+            }
 
             if ($assignment->assignment_status === 'Active') {
                 $activeCount = $db->table('CASE_ASSIGNMENT')
@@ -579,7 +597,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
 
             $this->touch($db, $caseId);
 
-            return true;
+            return $assignment;
         });
     } catch (\Illuminate\Database\QueryException $e) {
         report($e);
@@ -594,12 +612,19 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         return back()->with('error', $message);
     }
 
-    if (! $removed) {
+    if ($removed === null) {
+        return back()->with('error', 'This officer was already removed from the case.');
+    }
+
+    if ($removed === false) {
         return back()->with(
             'error',
             'A case needs at least one active officer. Add another officer before removing this one.'
         );
     }
+
+    Audit::log('Remove officer', 'Accident Case', $caseId,
+        "Officer {$removed->officer_id}, assignment {$assignmentId}: {$removed->assignment_status} to Reassigned");
 
     return back()->with(
         'success',
@@ -695,6 +720,8 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         return back()->withInput()->withErrors(['file' => $unconfirmed], 'evidence');
     }
 
+    Audit::log('Add case evidence', 'Accident Case', $caseId, "Evidence {$evidenceId}");
+
     return back()->with('success', "Evidence {$evidenceId} uploaded.");
 }
 
@@ -746,6 +773,9 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
     ], 'vehicle');
 }
 
+        Audit::log('Add vehicle', 'Accident Case', $caseId,
+            "Vehicle type {$data['vehicle_type_id']}, plate ending ".substr($data['vehicle_plate_number_id'], -3));
+
         return back()->with('success', "Vehicle {$data['vehicle_plate_number_id']} added.");
     }
 
@@ -794,6 +824,8 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         'full_name' => 'Saving the person could not be confirmed. Check the case’s People involved list before trying again.',
     ], 'person');
 }
+        Audit::log('Add involved person', 'Accident Case', $caseId, "Person {$identityId}");
+
         return back()->with('success', "{$data['full_name']} added as {$identityId}.");
     }
 
@@ -837,13 +869,17 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
     ]);
 
     try {
-        $db->transaction(function () use ($db, $caseId, $identityId, $data) {
-            $db->table('INVOLVED_PERSON')
+        $changed = $db->transaction(function () use ($db, $caseId, $identityId, $data) {
+            $count = $db->table('INVOLVED_PERSON')
                 ->where('case_id', $caseId)
                 ->where('identity_id', $identityId)
                 ->update($data);
 
-            $this->touch($db, $caseId);
+            if ($count > 0) {
+                $this->touch($db, $caseId);
+            }
+
+            return $count;
         });
     } catch (\Illuminate\Database\QueryException $e) {
         report($e);
@@ -860,6 +896,10 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
             ->withInput()
             ->with('edited_id', $identityId)
             ->withErrors(['person' => $message], 'editPerson');
+    }
+
+    if ($changed > 0) {
+        Audit::log('Update involved person', 'Accident Case', $caseId, "Person {$identityId}");
     }
 
     return back()->with('success', "{$person->full_name}'s details saved.");
@@ -952,6 +992,8 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
             'file' => 'Saving could not be confirmed. Check the statement list before uploading again.',
         ], 'statement');
     }
+
+    Audit::log('Register case statement', 'Accident Case', $caseId, "Statement {$statementId}");
 
     return back()->with('success', "Statement {$statementId} recorded.");
 }

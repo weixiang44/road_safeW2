@@ -217,6 +217,7 @@ $report = $rows[0] ?? null;
 
     if ($result['returned'] === 'verified') {
         Audit::log('Verify report', 'Accident Reporting', $reportId, "Opened case {$caseId}");
+        Audit::log('Open case', 'Accident Case', $caseId, "Verified report {$reportId}");
     }
 
     return redirect()->route('police.cases.show', $caseId)
