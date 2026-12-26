@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Police;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit;
+use App\Support\CaseProgress;
 use App\Support\Databases;
 use App\Support\Identity;
 use App\Support\NextId;
@@ -27,8 +28,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class CaseController extends Controller
 {
-    public const OPEN = 'CST0001';
-    public const INVESTIGATING = 'CST0002';
+    public const OPEN = CaseProgress::OPEN;
+    public const INVESTIGATING = CaseProgress::INVESTIGATING;
     public const PENDING_EVIDENCE = 'CST0003';
     public const CLOSED = 'CST0004';
 
@@ -76,7 +77,7 @@ class CaseController extends Controller
         $cases = $query->orderByDesc('c.updated_date')
             ->paginate(15)
             ->withQueryString();
-            
+
         $leads = $db->table('CASE_ASSIGNMENT')
             ->whereIn('case_id', $cases->pluck('case_id'))
             ->where('role_in_case', 'Lead Investigator')
@@ -222,6 +223,7 @@ class CaseController extends Controller
 
     $names = People::names(collect()
         ->merge($assignments->pluck('officer_id'))
+        ->merge($timeline->pluck('officer_id'))
         ->merge($logs->pluck('officer_id'))
         ->merge($evidence->pluck('officer_id'))
         ->merge($statements->pluck('officer_id'))
@@ -392,6 +394,11 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         return back()->withInput()->withErrors(['findings' => $unconfirmed], 'log');
     }
 
+    // The findings procedure normally performs this transition itself.
+    if ((int) $result->status_changed === 0) {
+        CaseProgress::afterSave($db, $caseId);
+    }
+
     Audit::log('Add investigation finding', 'Accident Case', $caseId,
         "Finding {$logId}".((int) $result->status_changed === 1 ? ' - status changed to Under Investigation' : ''));
 
@@ -490,6 +497,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         ], 'officer');
     }
 
+    CaseProgress::afterSave($db, $caseId);
     Audit::log('Add officers', 'Accident Case', $caseId, 'Officer IDs: '.implode(', ', $ids));
     $names = People::names($ids)->values()->implode(', ');
 
@@ -543,7 +551,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
                 'case_id' => $case->case_id,
                 'officer_id' => $request->user()->user_id,
             ]);
-            $this->touch($cases, $case->case_id);
+            CaseProgress::touchDetail($cases, $case->case_id);
         });
         Audit::log('Refer to road inspection', 'Accident Case', $caseId, "Inspection request {$scheduleId}");
 
@@ -595,7 +603,8 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
                 ->where('case_assignment_id', $assignmentId)
                 ->update(['assignment_status' => 'Reassigned']);
 
-            $this->touch($db, $caseId);
+            $db->table('ACCIDENT_CASE')->where('case_id', $caseId)
+                ->update(['updated_date' => now()]);
 
             return $assignment;
         });
@@ -720,6 +729,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         return back()->withInput()->withErrors(['file' => $unconfirmed], 'evidence');
     }
 
+    CaseProgress::afterSave($db, $caseId);
     Audit::log('Add case evidence', 'Accident Case', $caseId, "Evidence {$evidenceId}");
 
     return back()->with('success', "Evidence {$evidenceId} uploaded.");
@@ -756,7 +766,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
                     );
                 }
 
-            $this->touch($db, $case->case_id);
+            CaseProgress::touchDetail($db, $case->case_id);
         });
     } catch (\Illuminate\Database\QueryException $e) {
         report($e);
@@ -807,7 +817,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
             'case_id' => $case->case_id,
         ]);
 
-        $this->touch($db, $case->case_id);
+        CaseProgress::touchDetail($db, $case->case_id);
     });
     } catch (\Illuminate\Database\QueryException $e) {
          report($e);
@@ -876,7 +886,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
                 ->update($data);
 
             if ($count > 0) {
-                $this->touch($db, $caseId);
+                CaseProgress::touchDetail($db, $caseId);
             }
 
             return $count;
@@ -993,6 +1003,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         ], 'statement');
     }
 
+    CaseProgress::afterSave($db, $caseId);
     Audit::log('Register case statement', 'Accident Case', $caseId, "Statement {$statementId}");
 
     return back()->with('success', "Statement {$statementId} recorded.");
@@ -1035,12 +1046,6 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
         $onCase = $db->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->where('officer_id', auth()->id())
             ->whereIn('assignment_status', ['Active', 'Completed'])->exists();
         abort_unless($onCase, 403, "Case {$caseId} is assigned to other officers. Ask its lead investigator to add you if you need it.");
-    }
-
-    private function touch(ConnectionInterface $db, string $caseId, ?string $status = null): void
-    {
-        $db->table('ACCIDENT_CASE')->where('case_id', $caseId)
-            ->update(['updated_date' => now()] + ($status ? ['case_status_id' => $status] : []));
     }
 
     private function statusName(ConnectionInterface $db, string $statusId): string

@@ -52,25 +52,18 @@
                                 <span class="id">{{ $case->case_id }}</span>
                                 <span class="block min-w-44 font-semibold">{{ $case->case_name }}</span>
 
-                                <p class="mt-1 text-sm text-rs-muted">
-                                 {{ $case->active_officer_count }} active officers ·
-                                    {{ $case->evidence_count }} evidence items ·
-                                     {{ $case->finding_count }} findings
-                                     </p>
-                                         @if ($case->case_status_id === 'CST0003')
-                                            <p class="mt-1 text-sm text-rs-muted">
-                                             Investigation evidence: {{ $case->investigation_evidence_count }}
-                                            ·
-                                         @if ($case->latest_evidence_upload)
-                                         Last upload: {{ Carbon::parse($case->latest_evidence_upload)->format('j M Y, g:i a') }}
-                                        @else
-                                         No evidence uploaded yet
-                                         @endif
-                                        </p>
-                                    @endif
-                                </td>
-            <td class="min-w-44">{{ $locations[$case->location_id] ?? $case->location_id }}</td>
-                                </td>
+                                <div class="mt-1 flex flex-wrap gap-2 text-sm text-rs-muted">
+                                    <span class="inline-flex items-center gap-1"><x-lucide-shield-check width="15" height="15" aria-hidden="true" /> {{ $case->active_officer_count }} active {{ $case->active_officer_count == 1 ? 'officer' : 'officers' }}</span>
+                                    <span class="inline-flex items-center gap-1"><x-lucide-paperclip width="15" height="15" aria-hidden="true" /> {{ $case->evidence_count }} evidence {{ $case->evidence_count == 1 ? 'item' : 'items' }}</span>
+                                    <span class="inline-flex items-center gap-1"><x-lucide-notebook-pen width="15" height="15" aria-hidden="true" /> {{ $case->finding_count }} {{ $case->finding_count == 1 ? 'finding' : 'findings' }}</span>
+                                </div>
+                                @if ($case->case_status_id === 'CST0003')
+                                    <p class="mt-1 text-sm text-rs-muted">
+                                        Investigation evidence: {{ $case->investigation_evidence_count }} ·
+                                        {{ $case->latest_evidence_upload ? 'Last upload: '.Carbon::parse($case->latest_evidence_upload)->format('j M Y, g:i a') : 'No evidence uploaded yet' }}
+                                    </p>
+                                @endif
+                            </td>
                             <td class="min-w-44">{{ $locations[$case->location_id] ?? $case->location_id }}</td>
                             <td class="min-w-36">{{ $lead ? ($officers[$lead] ?? $lead) : 'None' }}</td>
                             <td class="whitespace-nowrap">{{ Carbon::parse($case->updated_date)->format('j M Y') }}</td>

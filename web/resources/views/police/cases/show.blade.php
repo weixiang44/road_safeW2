@@ -4,329 +4,383 @@
     $date = fn ($value, $format = 'j M Y') => $value ? Carbon::parse($value)->format($format) : '';
     $person = fn ($id) => $names[$id] ?? 'Unknown officer';
     $openInspection = $inspections->first(fn ($i) => in_array($i->status, ['Requested', 'Scheduled', 'In Progress'], true));
+    $lead = $assignments->where('assignment_status', '!=', 'Reassigned')->firstWhere('role_in_case', 'Lead Investigator');
+    $steps = [
+        'officers' => ['shield-check', 'Assigned officers', $assignments->where('assignment_status', 'Active')->count(), 'active officer'],
+        'vehicles' => ['car', 'Vehicles', $vehicles->count(), 'vehicle'],
+        'people' => ['users', 'People involved', $people->count(), 'person'],
+        'log' => ['notebook-pen', 'Investigation log', $logs->count(), 'finding'],
+        'evidence' => ['paperclip', 'Evidence', $evidence->count(), 'item'],
+        'statements' => ['message-square', 'Statements', $statements->count(), 'statement'],
+    ];
 @endphp
 <x-layouts.portal :title="$case->case_id" :heading="$case->case_name" :subheading="$case->case_id.' · opened '.$date($case->created_date, 'j M Y, g:i a')">
     <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('police.cases.index') }}" class="font-semibold text-rs-blue underline">My cases</a>
-        <span class="text-rs-muted">/ {{ $case->case_id }}</span></nav>
+        <span class="text-rs-muted">/ {{ $case->case_id }}</span>
+    </nav>
 
-    {{-- The accident itself, first and large: where it happened and what the public reported (SQL Server).
-         Its header carries the case status, the decision an officer makes most often on this page. --}}
-    <section class="card mb-3 overflow-hidden" aria-labelledby="origin-heading">
-        <div class="card-head">
-            <div class="flex flex-wrap items-center gap-2">
-                <h2 id="origin-heading">The accident</h2>
-                <x-status-badge :status="$case->case_status_name" />
-                <span class="text-xs text-rs-muted">updated {{ Carbon::parse($case->updated_date)->diffForHumans() }}@if ($closed) · closed {{ $date($case->closed_date) }}@endif</span>
-            </div>
-            <form method="POST" action="{{ route('police.cases.status', $case->case_id) }}" class="flex flex-wrap items-center gap-2" data-submitting="Saving..."
-                  data-confirm="Change the case status?">
-                @csrf
-                <label for="case_status_id" class="text-[13px] font-semibold">Status</label>
-                <select id="case_status_id" name="case_status_id" class="input w-auto min-w-44">
-                    @foreach ($lookups['statuses'] as $id => $name)
-                        <option value="{{ $id }}" @selected($case->case_status_id === $id)>{{ $name }}</option>
-                    @endforeach
-                </select>
-                <button type="submit" class="btn btn-primary btn-sm"><span data-label>Save status</span></button>
-            </form>
-        </div>
-        @if ($originError)
-            <x-db-error :message="$originError" />
-        @elseif (! $origin)
-            <p class="p-3 text-sm text-rs-muted">The original report for this case could not be found.</p>
-        @else
-            <div class="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]">
-                <div data-point-map data-lat="{{ $origin->latitude }}" data-lng="{{ $origin->longitude }}" class="h-56 lg:h-64" role="region"
-                     aria-label="Map of the accident at {{ $origin->location_description }}"></div>
-                <div class="p-4">
-                    <p class="text-lg font-semibold">{{ $origin->location_description }}</p>
-                    <p class="mt-1 text-sm text-rs-muted">{{ $origin->report_type }} · reported {{ $date($origin->date_submitted, 'j M Y, g:i a') }}</p>
-                    <p class="mt-3 [overflow-wrap:anywhere]">"{{ $origin->statement }}"</p>
-                    <p class="mt-3 text-sm text-rs-muted">Reported by {{ $origin->reporter_name }}, {{ $origin->reporter_contact }}</p>
-                    <a href="{{ route('police.reports.show', $origin->report_id) }}" class="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-rs-blue underline">
-                        Open report {{ $origin->report_id }} with the reporter's photos and videos</a>
-                </div>
-            </div>
-        @endif
-    </section>
-
-    {{-- Every record on this page is the same shape: a table with what it is, when, who, and an Open or Edit button on the right.
-         Wide tables (people, evidence) take the full width; the rest sit two to a row. --}}
-    <div class="grid gap-3 xl:grid-cols-2">
-        <section class="card min-w-0" aria-labelledby="log-heading">
+    <div class="case-file">
+        @include('police.cases._case-styles')
+        <a class="case-link case-skip" href="#case-guide"><x-lucide-clipboard-list aria-hidden="true" /> Jump to case sections</a>
+        <section class="card case-overview" aria-labelledby="origin-heading">
             <div class="card-head">
-                <h2 id="log-heading">Investigation log</h2>
-                <button type="button" class="btn btn-outline btn-sm" data-dialog-open="log-dialog">Add finding</button>
-            </div>
-            @if ($logs->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">No findings yet. The first one moves an Open case to Under Investigation.</p>
-            @else
-                <div class="table-wrap max-h-72 overflow-y-auto">
-                    <table class="data-table">
-                        <thead><tr><th scope="col">Date</th><th scope="col">Finding</th><th scope="col">By</th></tr></thead>
-                        <tbody>
-                        @foreach ($logs as $log)
-                            <tr>
-                                <td class="whitespace-nowrap align-top tabular-nums">{{ $date($log->log_date, 'j M Y, g:i a') }}</td>
-                                <td class="min-w-56 whitespace-pre-line [overflow-wrap:anywhere]">{{ $log->findings }}</td>
-                                <td class="whitespace-nowrap align-top">{{ $person($log->officer_id) }}</td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
+                <div class="case-meta">
+                    <h2 id="origin-heading"><x-lucide-folder-open aria-hidden="true" /> Case summary</h2>
+                    <x-status-badge :status="$case->case_status_name" />
+                    <span>Updated {{ Carbon::parse($case->updated_date)->diffForHumans() }}@if ($closed) · Closed {{ $date($case->closed_date) }}@endif</span>
                 </div>
-            @endif
-        </section>
-
-        <section class="card min-w-0" aria-labelledby="statements-heading">
-            <div class="card-head">
-                <h2 id="statements-heading">Statements</h2>
-                <button type="button" class="btn btn-outline btn-sm" data-dialog-open="statement-dialog" @disabled($people->isEmpty())
-                        @if ($people->isEmpty()) title="Add a person first" @endif>Record statement</button>
-            </div>
-            @if ($statements->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">{{ $people->isEmpty() ? 'Add the people involved first, then record their statements.' : 'No statements recorded yet.' }}</p>
-            @else
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead><tr><th scope="col">From</th><th scope="col">Type</th><th scope="col">Recorded</th><th scope="col">By</th><th scope="col"><span class="sr-only">File</span></th></tr></thead>
-                        <tbody>
-                        @foreach ($statements as $s)
-                            <tr>
-                                <td class="font-semibold">{{ $s->full_name }}</td>
-                                <td class="whitespace-nowrap">{{ $s->statement_type }}</td>
-                                <td class="whitespace-nowrap tabular-nums">{{ $date($s->recorded_date) }}</td>
-                                <td class="whitespace-nowrap">{{ $person($s->officer_id) }}</td>
-                                <td class="text-right"><x-open-button :href="route('police.cases.statements.file', [$case->case_id, $s->case_statement_id])" new-tab
-                                                                      :label="'statement from '.$s->full_name" /></td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-        </section>
-
-        <section class="card min-w-0 p-4 xl:col-span-2" aria-labelledby="case-activity-heading">
-    <h2 id="case-activity-heading" class="font-semibold">Case activity</h2>
-
-    @if ($timelineError)
-        <p class="mt-2 text-sm text-rs-muted" role="alert">
-            Case activity could not be loaded right now.
-        </p>
-    @else
-        <ol class="mt-2 space-y-3">
-            @forelse ($timeline as $event)
-                <li>
-                    <p class="font-semibold">{{ $event->event_type }}</p>
-                    <p class="text-sm text-rs-muted">
-                        {{ $date($event->event_at) }}
-                        @if ($event->officer_id)
-                            · {{ $person($event->officer_id) }}
-                        @endif
-                    </p>
-                    <p>{{ $event->event_details }}</p>
-                </li>
-            @empty
-                <li class="text-rs-muted">No activity has been recorded for this case yet.</li>
-            @endforelse
-        </ol>
-    @endif
-</section>
-
-{{-- People: the same table shape as vehicles, with an Edit button per person. --}}
-<section class="card min-w-0 xl:col-span-2" aria-labelledby="people-heading">
-            <div class="card-head">
-                <h2 id="people-heading">People involved</h2>
-                <button type="button" class="btn btn-outline btn-sm" data-dialog-open="person-dialog">Add person</button>
-            </div>
-            @if ($people->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">No drivers, riders, passengers or witnesses recorded yet.</p>
-            @else
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead><tr><th scope="col">Name</th><th scope="col">IC number</th><th scope="col">Role</th><th scope="col">Vehicle</th><th scope="col">Injury</th><th scope="col">Legal status</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
-                        <tbody>
-                        @foreach ($people as $p)
-                            <tr>
-                                <td class="min-w-36 font-semibold">{{ $p->full_name }}
-                                    @if ($p->contact_info)<span class="block text-xs font-normal text-rs-muted">{{ $p->contact_info }}</span>@endif</td>
-                                <td class="whitespace-nowrap tabular-nums">{{ $p->ic_number ?: '-' }}</td>
-                                <td>{{ $p->role_name }}</td>
-                                <td class="whitespace-nowrap">{{ $p->vehicle_plate_number_id ?: '-' }}</td>
-                                <td>{{ $p->injury_status_name }}</td>
-                                <td>{{ $p->legal_status_name }}</td>
-                                <td class="text-right"><button type="button" class="btn btn-outline btn-sm" data-dialog-open="edit-person-{{ $p->identity_id }}">Edit<span class="sr-only"> {{ $p->full_name }}</span></button></td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-        </section>
-
-        <section class="card min-w-0" aria-labelledby="vehicles-heading">
-            <div class="card-head">
-                <h2 id="vehicles-heading">Vehicles</h2>
-                <button type="button" class="btn btn-outline btn-sm" data-dialog-open="vehicle-dialog">Add vehicle</button>
-            </div>
-            @if ($vehicles->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">No vehicles recorded yet. Add them before linking a driver or rider.</p>
-            @else
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead><tr><th scope="col">Plate</th><th scope="col">Vehicle</th><th scope="col">Type</th><th scope="col">Damage</th></tr></thead>
-                        <tbody>
-                        @foreach ($vehicles as $v)
-                            <tr><td class="id">{{ $v->vehicle_plate_number_id }}</td><td>{{ $v->vehicle_model }}</td><td>{{ $v->vehicle_type_name }}</td><td>{{ $v->damage_status }}</td></tr>
-                        @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-        </section>
-
-        <section class="card min-w-0" aria-labelledby="officers-heading">
-            <div class="card-head"><h2 id="officers-heading">Assigned officers</h2></div>
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Since</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
-                    <tbody>
-                    @foreach ($assignments as $a)
-                        <tr>
-                            <td @class(['font-semibold', 'text-rs-muted line-through' => $a->assignment_status === 'Reassigned'])>{{ $person($a->officer_id) }}</td>
-                            <td class="whitespace-nowrap">{{ $a->role_in_case === 'Lead Investigator' ? 'Lead investigator' : 'Assisting officer' }}</td>
-                            <td class="whitespace-nowrap tabular-nums">{{ $date($a->assigned_date) }}</td>
-                            <td>{{ $a->assignment_status }}</td>
-                            <td class="text-right">
-                                @if ($a->assignment_status === 'Active' && $a->officer_id !== auth()->id())
-                                    <form method="POST" action="{{ route('police.cases.officers.remove', [$case->case_id, $a->case_assignment_id]) }}"
-                                          data-confirm="Remove {{ $person($a->officer_id) }} from this case?">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" class="btn btn-outline btn-sm">Remove<span class="sr-only"> {{ $person($a->officer_id) }}</span></button>
-                                    </form>
-                                @endif
-                            </td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-            @if ($availableOfficers->isNotEmpty())
-                {{-- One officer at a time: a plain dropdown works with a keyboard and on phones. --}}
-                <form method="POST" action="{{ route('police.cases.officers', $case->case_id) }}" class="flex flex-wrap items-end gap-2 border-t border-rs-line px-3 py-2"
-                      data-submitting="Adding..." data-confirm="Add this officer to the case?">
+                <form method="POST" action="{{ route('police.cases.status', $case->case_id) }}" class="flex flex-wrap items-center gap-2" data-submitting="Saving..."
+                      data-confirm="Change the case status?">
                     @csrf
-                    <div class="field min-w-48 flex-1">
-                        <label for="add-officer">Add an officer</label>
-                        <select id="add-officer" name="officer_ids[]" class="input" @error('officer_ids', 'officer') aria-invalid="true" aria-describedby="add-officer-error" @enderror>
-                            <option value="">Choose an officer</option>
-                            @foreach ($availableOfficers as $id => $name)
-                            @php($openCases = (int) ($officerWorkloads[$id] ?? 0))
-                                 <option value="{{ $id }}">
-                                {{ $name }}@if ($officerWorkloads !== null) · {{ $openCases }} {{ $openCases === 1 ? 'open case' : 'open cases' }}@endif
-                            </option>
+                    <label for="case_status_id" class="text-[13px] font-semibold">Status</label>
+                    <select id="case_status_id" name="case_status_id" class="input w-auto min-w-44">
+                        @foreach ($lookups['statuses'] as $id => $name)
+                            <option value="{{ $id }}" @selected($case->case_status_id === $id)>{{ $name }}</option>
                         @endforeach
-                        </select>
-                    </div>
-                    <button type="submit" class="btn btn-outline"><span data-label>Add</span></button>
-                    @error('officer_ids', 'officer') <p id="add-officer-error" class="field-error w-full">{{ $message }}</p> @enderror
+                    </select>
+                    <button type="submit" class="btn btn-primary btn-sm"><span data-label>Save status</span></button>
                 </form>
+            </div>
+            @if ($originError)
+                <x-db-error :message="$originError" />
+            @elseif (! $origin)
+                <p class="p-3 text-sm text-rs-muted">The original report for this case could not be found.</p>
+            @else
+                <div class="case-brief">
+                    <div>
+                        <h3><x-lucide-map-pin aria-hidden="true" /> {{ $origin->location_description }}</h3>
+                        <dl>
+                            <div><dt>Incident</dt><dd>{{ $origin->report_type }}</dd></div>
+                            <div><dt>Reported</dt><dd>{{ $date($origin->date_submitted, 'j M Y, g:i a') }}</dd></div>
+                            <div><dt>Reported by</dt><dd>{{ $origin->reporter_name }}@if ($origin->reporter_contact) · {{ $origin->reporter_contact }}@endif</dd></div>
+                            <div><dt>Lead investigator</dt><dd>{{ $lead ? $person($lead->officer_id) : 'Unassigned' }}</dd></div>
+                        </dl>
+                        @if ($origin->statement)
+                            <blockquote tabindex="0" aria-label="Reporter statement">{{ $origin->statement }}</blockquote>
+                        @endif
+                        <a href="{{ route('police.reports.show', $origin->report_id) }}" class="case-link">
+                            Open report {{ $origin->report_id }} and attachments <x-lucide-arrow-up-right aria-hidden="true" />
+                        </a>
+                    </div>
+                    <div data-point-map data-lat="{{ $origin->latitude }}" data-lng="{{ $origin->longitude }}"
+                         role="region" aria-label="Map of the accident at {{ $origin->location_description }}"></div>
+                </div>
             @endif
         </section>
 
-        {{-- Evidence: photos and documents from officers, plus the reporter's own files. --}}
-        <section class="card min-w-0 xl:col-span-2" aria-labelledby="evidence-heading">
-            <div class="card-head">
-                <h2 id="evidence-heading">Evidence</h2>
-                <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog">Upload evidence</button>
+        <nav id="case-guide" class="card case-guide" aria-labelledby="guide-heading" tabindex="-1">
+            <div class="case-meta">
+                <h2 id="guide-heading">Suggested order</h2>
+                <span>Choose any section. You can return to it at any time.</span>
+                <a href="#activity" class="case-link"><x-lucide-history aria-hidden="true" /> Case activity</a>
             </div>
-            @if ($evidence->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">No evidence yet.</p>
-            @else
-                <div class="table-wrap">
+            <ol>
+                @foreach ($steps as $key => [$icon, $label, $total, $unit])
+                    <li>
+                        <a href="#case-{{ $key }}">
+                            <span class="case-number">{{ $loop->iteration }}</span>
+                            <x-dynamic-component :component="'lucide-'.$icon" aria-hidden="true" />
+                            <strong>{{ $label }}</strong>
+                            <span class="case-count">{{ $total }} {{ $total === 1 ? $unit : ($unit === 'person' ? 'people' : $unit.'s') }}</span>
+                        </a>
+                    </li>
+                @endforeach
+            </ol>
+            @if ($case->case_status_id === \App\Http\Controllers\Police\CaseController::OPEN)
+                <p>Adding details in any section changes this case to <strong>Under Investigation</strong>.</p>
+            @endif
+        </nav>
+
+        <div class="case-sections">
+            <section id="case-officers" tabindex="-1" class="card" aria-labelledby="officers-heading">
+                <div class="card-head"><h2 id="officers-heading"><span class="case-number">1</span>
+                        <x-dynamic-component :component="'lucide-'.$steps['officers'][0]" aria-hidden="true" />
+                        {{ $steps['officers'][1] }}
+                    </h2></div>
+                <div tabindex="0" role="region" aria-labelledby="officers-heading" class="table-wrap">
                     <table class="data-table">
-                        <thead><tr><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Added</th><th scope="col">By</th><th scope="col"><span class="sr-only">File</span></th></tr></thead>
+                        <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Since</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
                         <tbody>
-                        @foreach ($evidence as $e)
+                        @foreach ($assignments as $a)
                             <tr>
-                                <td class="whitespace-nowrap font-semibold">{{ $e->type_name }}</td>
-                                <td class="min-w-40 [overflow-wrap:anywhere]">{{ $e->description ?: '-' }}</td>
-                                <td class="whitespace-nowrap tabular-nums">{{ $date($e->upload_date) }}</td>
-                                <td class="whitespace-nowrap">{{ $e->officer_id ? $person($e->officer_id) : 'Reporter' }}</td>
-                                <td class="text-right"><x-open-button :href="route('police.evidence', $e->evidence_id)" new-tab :label="$e->type_name" /></td>
+                                <td @class(['font-semibold', 'text-rs-muted line-through' => $a->assignment_status === 'Reassigned'])>{{ $person($a->officer_id) }}</td>
+                                <td class="whitespace-nowrap">{{ $a->role_in_case === 'Lead Investigator' ? 'Lead investigator' : 'Assisting officer' }}</td>
+                                <td class="whitespace-nowrap tabular-nums">{{ $date($a->assigned_date) }}</td>
+                                <td>{{ $a->assignment_status }}</td>
+                                <td class="text-right">
+                                    @if ($a->assignment_status === 'Active' && $a->officer_id !== auth()->id())
+                                        <form method="POST" action="{{ route('police.cases.officers.remove', [$case->case_id, $a->case_assignment_id]) }}"
+                                              data-confirm="Remove {{ $person($a->officer_id) }} from this case?">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-outline btn-sm">Remove<span class="sr-only"> {{ $person($a->officer_id) }}</span></button>
+                                        </form>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                         </tbody>
                     </table>
                 </div>
-            @endif
-        </section>
-
-        {{-- Road inspection, from PostgreSQL on Windows. Inspection pages belong to the inspectors' portal, so there is no Open button. --}}
-        <section class="card min-w-0" aria-labelledby="inspections-heading">
-            <div class="card-head">
-                <h2 id="inspections-heading">Road inspection</h2>
-                @if (! $inspectionsError && ! $openInspection)
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="referral-dialog">Refer to inspectors</button>
+                @if ($availableOfficers->isNotEmpty())
+                    {{-- One officer at a time: a plain dropdown works with a keyboard and on phones. --}}
+                    <form method="POST" action="{{ route('police.cases.officers', $case->case_id) }}" class="flex flex-wrap items-end gap-2 border-t border-rs-line px-3 py-2"
+                          data-submitting="Adding..." data-confirm="Add this officer to the case?">
+                        @csrf
+                        <div class="field min-w-48 flex-1">
+                            <label for="add-officer">Add an officer</label>
+                            <select id="add-officer" name="officer_ids[]" class="input" @error('officer_ids', 'officer') aria-invalid="true" aria-describedby="add-officer-error" @enderror>
+                                <option value="">Choose an officer</option>
+                                @foreach ($availableOfficers as $id => $name)
+                                @php($openCases = (int) ($officerWorkloads[$id] ?? 0))
+                                     <option value="{{ $id }}">
+                                    {{ $name }}@if ($officerWorkloads !== null) · {{ $openCases }} {{ $openCases === 1 ? 'open case' : 'open cases' }}@endif
+                                </option>
+                            @endforeach
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-outline"><span data-label>Add</span></button>
+                        @error('officer_ids', 'officer') <p id="add-officer-error" class="field-error w-full">{{ $message }}</p> @enderror
+                    </form>
                 @endif
-            </div>
-            @if ($inspectionsError)
-                <x-db-error :message="$inspectionsError" />
-            @elseif ($inspections->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">If the road itself may have caused the accident (potholes, faded lines, missing signs, poor lighting), refer the case to road inspectors.</p>
-            @else
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead><tr><th scope="col">Road</th><th scope="col">Date</th><th scope="col">Inspector</th><th scope="col">Hazards</th><th scope="col">Status</th></tr></thead>
-                        <tbody>
-                        @foreach ($inspections as $i)
-                            <tr>
-                                <td class="min-w-28 font-semibold">{{ $i->location_area }}
-                                    @if ($i->request_note)<span class="block text-xs font-normal text-rs-muted">"{{ $i->request_note }}"</span>@endif</td>
-                                <td class="whitespace-nowrap tabular-nums">{{ $date($i->inspection_date) }}</td>
-                                <td>{{ $i->inspector_id ? $person($i->inspector_id) : 'Not taken yet' }}</td>
-                                <td class="tabular-nums">{{ $i->status === 'Completed' ? $i->hazards : '-' }}</td>
-                                <td><x-status-badge :status="$i->status" /></td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-        </section>
+            </section>
 
-        {{-- Traffic violations, from PostgreSQL on the Ubuntu VM --}}
-        <section class="card min-w-0" aria-labelledby="violations-heading">
-            <div class="card-head">
-                <h2 id="violations-heading">Traffic violations</h2>
-                @if (! $violationsError && $people->isNotEmpty() && $violationTypes->isNotEmpty())
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="case-violation-dialog">Record violation</button>
-                @endif
-            </div>
-            @if ($violationsError)
-                <x-db-error :message="$violationsError" />
-            @elseif ($violations->isEmpty())
-                <p class="p-3 text-sm text-rs-muted">{{ $people->isEmpty() ? 'Add the people involved first, then record a violation against the driver or rider at fault.' : 'No violations are recorded against this case.' }}</p>
-            @else
-                <div class="table-wrap">
-                    <table class="data-table">
-                        <thead><tr><th scope="col">Offence</th><th scope="col">Offender</th><th scope="col">Date</th><th scope="col">Outcome</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
-                        <tbody>
-                        @foreach ($violations as $v)
-                            <tr>
-                                <td class="min-w-32 font-semibold">{{ $v->violation_name }}</td>
-                                <td class="whitespace-nowrap">{{ $v->identity_id ? ($personNames[$v->identity_id] ?? '-') : '-' }}</td>
-                                <td class="whitespace-nowrap tabular-nums">{{ $date($v->violation_date) }}</td>
-                                <td class="whitespace-nowrap">{{ $v->outcome_type ?: 'None yet' }}</td>
-                                <td class="text-right"><x-open-button :href="route('police.violations.show', $v->violation_id)" :label="$v->violation_id" /></td>
-                            </tr>
-                        @endforeach
-                        </tbody>
-                    </table>
+            <section id="case-vehicles" tabindex="-1" class="card" aria-labelledby="vehicles-heading">
+                <div class="card-head">
+                    <h2 id="vehicles-heading"><span class="case-number">2</span>
+                        <x-dynamic-component :component="'lucide-'.$steps['vehicles'][0]" aria-hidden="true" />
+                        {{ $steps['vehicles'][1] }}
+                    </h2>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="vehicle-dialog">Add vehicle</button>
                 </div>
-            @endif
-        </section>
+                @if ($vehicles->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">No vehicles recorded yet. Add them before linking a driver or rider.</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="vehicles-heading" class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Plate</th><th scope="col">Vehicle</th><th scope="col">Type</th><th scope="col">Damage</th></tr></thead>
+                            <tbody>
+                            @foreach ($vehicles as $v)
+                                <tr><td class="id">{{ $v->vehicle_plate_number_id }}</td><td>{{ $v->vehicle_model }}</td><td>{{ $v->vehicle_type_name }}</td><td>{{ $v->damage_status }}</td></tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="case-people" tabindex="-1" class="card case-wide" aria-labelledby="people-heading">
+                <div class="card-head">
+                    <h2 id="people-heading"><span class="case-number">3</span>
+                        <x-dynamic-component :component="'lucide-'.$steps['people'][0]" aria-hidden="true" />
+                        {{ $steps['people'][1] }}
+                    </h2>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="person-dialog">Add person</button>
+                </div>
+                @if ($people->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">No people recorded yet. You can add a witness or pedestrian without a vehicle.</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="people-heading" class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Name</th><th scope="col">IC number</th><th scope="col">Role</th><th scope="col">Vehicle</th><th scope="col">Injury</th><th scope="col">Legal status</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
+                            <tbody>
+                            @foreach ($people as $p)
+                                <tr>
+                                    <td class="min-w-36 font-semibold">{{ $p->full_name }}
+                                        @if ($p->contact_info)<span class="block text-xs font-normal text-rs-muted">{{ $p->contact_info }}</span>@endif</td>
+                                    <td class="whitespace-nowrap tabular-nums">{{ $p->ic_number ?: '-' }}</td>
+                                    <td>{{ $p->role_name }}</td>
+                                    <td class="whitespace-nowrap">{{ $p->vehicle_plate_number_id ?: '-' }}</td>
+                                    <td>{{ $p->injury_status_name }}</td>
+                                    <td>{{ $p->legal_status_name }}</td>
+                                    <td class="text-right"><button type="button" class="btn btn-outline btn-sm" data-dialog-open="edit-person-{{ $p->identity_id }}">Edit<span class="sr-only"> {{ $p->full_name }}</span></button></td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="case-log" tabindex="-1" class="card case-wide" aria-labelledby="log-heading">
+                <div class="card-head">
+                    <h2 id="log-heading"><span class="case-number">4</span>
+                        <x-dynamic-component :component="'lucide-'.$steps['log'][0]" aria-hidden="true" />
+                        {{ $steps['log'][1] }}
+                    </h2>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="log-dialog">Add finding</button>
+                </div>
+                @if ($logs->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">No findings yet. Add observations or record an investigation update.</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="log-heading" class="table-wrap max-h-72 overflow-y-auto">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Date</th><th scope="col">Finding</th><th scope="col">By</th></tr></thead>
+                            <tbody>
+                            @foreach ($logs as $log)
+                                <tr>
+                                    <td class="whitespace-nowrap align-top tabular-nums">{{ $date($log->log_date, 'j M Y, g:i a') }}</td>
+                                    <td class="min-w-56 whitespace-pre-line [overflow-wrap:anywhere]">{{ $log->findings }}</td>
+                                    <td class="whitespace-nowrap align-top">{{ $person($log->officer_id) }}</td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="case-evidence" tabindex="-1" class="card case-wide" aria-labelledby="evidence-heading">
+                <div class="card-head">
+                    <h2 id="evidence-heading"><span class="case-number">5</span>
+                        <x-dynamic-component :component="'lucide-'.$steps['evidence'][0]" aria-hidden="true" />
+                        {{ $steps['evidence'][1] }}
+                    </h2>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog">Upload evidence</button>
+                </div>
+                @if ($evidence->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">No evidence yet.</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="evidence-heading" class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Added</th><th scope="col">By</th><th scope="col"><span class="sr-only">File</span></th></tr></thead>
+                            <tbody>
+                            @foreach ($evidence as $e)
+                                <tr>
+                                    <td class="whitespace-nowrap font-semibold">{{ $e->type_name }}</td>
+                                    <td class="min-w-40 [overflow-wrap:anywhere]">{{ $e->description ?: '-' }}</td>
+                                    <td class="whitespace-nowrap tabular-nums">{{ $date($e->upload_date) }}</td>
+                                    <td class="whitespace-nowrap">{{ $e->officer_id ? $person($e->officer_id) : 'Reporter' }}</td>
+                                    <td class="text-right"><x-open-button :href="route('police.evidence', $e->evidence_id)" new-tab :label="$e->type_name" /></td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="case-statements" tabindex="-1" class="card case-wide" aria-labelledby="statements-heading">
+                <div class="card-head">
+                    <h2 id="statements-heading"><span class="case-number">6</span>
+                        <x-dynamic-component :component="'lucide-'.$steps['statements'][0]" aria-hidden="true" />
+                        {{ $steps['statements'][1] }}
+                    </h2>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="statement-dialog" @disabled($people->isEmpty())
+                            @if ($people->isEmpty()) title="Add a person first" @endif>Record statement</button>
+                </div>
+                @if ($statements->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">@if ($people->isEmpty())
+                        <a href="#case-people" class="case-link">Add a person</a> to link a statement to its author.
+                    @else
+                        No statements recorded yet.
+                    @endif</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="statements-heading" class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">From</th><th scope="col">Type</th><th scope="col">Recorded</th><th scope="col">By</th><th scope="col"><span class="sr-only">File</span></th></tr></thead>
+                            <tbody>
+                            @foreach ($statements as $s)
+                                <tr>
+                                    <td class="font-semibold">{{ $s->full_name }}</td>
+                                    <td class="whitespace-nowrap">{{ $s->statement_type }}</td>
+                                    <td class="whitespace-nowrap tabular-nums">{{ $date($s->recorded_date) }}</td>
+                                    <td class="whitespace-nowrap">{{ $person($s->officer_id) }}</td>
+                                    <td class="text-right"><x-open-button :href="route('police.cases.statements.file', [$case->case_id, $s->case_statement_id])" new-tab
+                                                                          :label="'statement from '.$s->full_name" /></td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="case-inspections" tabindex="-1" class="card" aria-labelledby="inspections-heading">
+                <div class="card-head">
+                    <h2 id="inspections-heading"><x-lucide-traffic-cone aria-hidden="true" /> Road inspection</h2>
+                    @if (! $inspectionsError && ! $openInspection)
+                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="referral-dialog">Refer to inspectors</button>
+                    @endif
+                </div>
+                @if ($inspectionsError)
+                    <x-db-error :message="$inspectionsError" />
+                @elseif ($inspections->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">If the road itself may have caused the accident (potholes, faded lines, missing signs, poor lighting), refer the case to road inspectors.</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="inspections-heading" class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Road</th><th scope="col">Date</th><th scope="col">Inspector</th><th scope="col">Hazards</th><th scope="col">Status</th></tr></thead>
+                            <tbody>
+                            @foreach ($inspections as $i)
+                                <tr>
+                                    <td class="min-w-28 font-semibold">{{ $i->location_area }}
+                                        @if ($i->request_note)<span class="block text-xs font-normal text-rs-muted">"{{ $i->request_note }}"</span>@endif</td>
+                                    <td class="whitespace-nowrap tabular-nums">{{ $date($i->inspection_date) }}</td>
+                                    <td>{{ $i->inspector_id ? $person($i->inspector_id) : 'Not taken yet' }}</td>
+                                    <td class="tabular-nums">{{ $i->status === 'Completed' ? $i->hazards : '-' }}</td>
+                                    <td><x-status-badge :status="$i->status" /></td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="case-violations" tabindex="-1" class="card" aria-labelledby="violations-heading">
+                <div class="card-head">
+                    <h2 id="violations-heading"><x-lucide-ticket aria-hidden="true" /> Traffic violations</h2>
+                    @if (! $violationsError && $people->isNotEmpty() && $violationTypes->isNotEmpty())
+                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="case-violation-dialog">Record violation</button>
+                    @endif
+                </div>
+                @if ($violationsError)
+                    <x-db-error :message="$violationsError" />
+                @elseif ($violations->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">{{ $people->isEmpty() ? 'Add the people involved first, then record a violation against the driver or rider at fault.' : 'No violations are recorded against this case.' }}</p>
+                @else
+                    <div tabindex="0" role="region" aria-labelledby="violations-heading" class="table-wrap">
+                        <table class="data-table">
+                            <thead><tr><th scope="col">Offence</th><th scope="col">Offender</th><th scope="col">Date</th><th scope="col">Outcome</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+                            <tbody>
+                            @foreach ($violations as $v)
+                                <tr>
+                                    <td class="min-w-32 font-semibold">{{ $v->violation_name }}</td>
+                                    <td class="whitespace-nowrap">{{ $v->identity_id ? ($personNames[$v->identity_id] ?? '-') : '-' }}</td>
+                                    <td class="whitespace-nowrap tabular-nums">{{ $date($v->violation_date) }}</td>
+                                    <td class="whitespace-nowrap">{{ $v->outcome_type ?: 'None yet' }}</td>
+                                    <td class="text-right"><x-open-button :href="route('police.violations.show', $v->violation_id)" :label="$v->violation_id" /></td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+
+            <section id="activity" class="card case-wide" aria-labelledby="case-activity-heading" tabindex="-1">
+                <div class="card-head">
+                    <h2 id="case-activity-heading"><x-lucide-history aria-hidden="true" /> Case activity</h2>
+                    <a class="case-link" href="#case-guide">Back to sections <x-lucide-arrow-up aria-hidden="true" /></a>
+                </div>
+                @if ($timelineError)
+                    <p class="p-3 text-sm text-rs-muted" role="alert">Case activity could not be loaded right now.</p>
+                @elseif ($timeline->isEmpty())
+                    <p class="p-3 text-sm text-rs-muted">No activity recorded yet.</p>
+                @else
+                    <ol class="case-events" tabindex="0" aria-label="Latest 20 activities, newest first">
+                        @foreach ($timeline as $event)
+                            <li>
+                                <span>{{ $date($event->event_at, 'j M Y, g:i a') }}</span>
+                                <strong>{{ $event->event_type }}</strong>
+                                <span>{{ $event->event_details }}</span>
+                                <span>{{ $event->officer_id ? $person($event->officer_id) : '' }}</span>
+                            </li>
+                        @endforeach
+                    </ol>
+                @endif
+            </section>
+        </div>
     </div>
 
     <x-dialog id="log-dialog" title="Add a finding to {{ $case->case_id }}" bag="log">

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Police;
 
 use App\Http\Controllers\Controller;
 use App\Support\Audit;
+use App\Support\CaseProgress;
 use App\Support\Databases;
 use App\Support\Identity;
 // RoadSafe v2 — Resolve the existing helper for person IDs in the separate case database.
@@ -422,6 +423,7 @@ public function storeForPatrol(Request $request, string $activityId): RedirectRe
             );
         }
 
+        CaseProgress::afterSave($cases, $caseId);
         Audit::log('Record violation', 'Traffic Enforcement', $violationId, $offenderName);
 
         return redirect()->route('police.violations.show', $violationId)
