@@ -221,7 +221,19 @@ class CaseController extends Controller
 
     Referrals::attach($inspections);
 
+    // Only attribute assignments with an exact audit reference in this case.
+    $refs = $assignments->pluck('case_assignment_id')->map(fn ($id) => "Assignment {$id}");
+    [$actors] = Databases::attempt('users', fn ($users) => $users->table('AUDIT_LOG')
+        ->where('module', 'Accident Case')->where('record_id', $caseId)
+        ->where('action', 'Add officers')->whereIn('details', $refs)
+        ->pluck('user_id', 'details'), collect());
+
+    foreach ($assignments as $assignment) {
+        $assignment->assigned_by = $actors->get("Assignment {$assignment->case_assignment_id}");
+    }
+
     $names = People::names(collect()
+        ->merge($actors->values())
         ->merge($assignments->pluck('officer_id'))
         ->merge($timeline->pluck('officer_id'))
         ->merge($logs->pluck('officer_id'))
@@ -498,7 +510,9 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
     }
 
     CaseProgress::afterSave($db, $caseId);
-    Audit::log('Add officers', 'Accident Case', $caseId, 'Officer IDs: '.implode(', ', $ids));
+    foreach ($assignments as $assignment) {
+        Audit::log('Add officers', 'Accident Case', $caseId, "Assignment {$assignment['assignment_id']}");
+    }
     $names = People::names($ids)->values()->implode(', ');
 
     return back()->with('success', "Added to the case: {$names}.");

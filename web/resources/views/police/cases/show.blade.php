@@ -365,23 +365,82 @@
                 </div>
                 @if ($timelineError)
                     <p class="p-3 text-sm text-rs-muted" role="alert">Case activity could not be loaded right now.</p>
-                @elseif ($timeline->isEmpty())
-                    <p class="p-3 text-sm text-rs-muted">No activity recorded yet.</p>
                 @else
-                    <ol class="case-events" tabindex="0" aria-label="Latest 20 activities, newest first">
-                        @foreach ($timeline as $event)
-                            <li>
-                                <span>{{ $date($event->event_at, 'j M Y, g:i a') }}</span>
-                                <strong>{{ $event->event_type }}</strong>
-                                <span>{{ $event->event_details }}</span>
-                                <span>{{ $event->officer_id ? $person($event->officer_id) : '' }}</span>
-                            </li>
-                        @endforeach
-                    </ol>
+                    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="case-activity-heading">
+                        <table class="data-table">
+                            <caption class="sr-only">Latest 20 case activities, newest first</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col" aria-sort="descending">Date &amp; Time</th>
+                                    <th scope="col">Activity Type</th>
+                                    <th scope="col">Details</th>
+                                    <th scope="col">Officer</th>
+                                    <th scope="col" class="text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse ($timeline as $event)
+                                    <tr>
+                                        <td class="whitespace-nowrap tabular-nums">{{ $date($event->event_at, 'j M Y, g:i a') }}</td>
+                                        <td class="font-semibold">{{ $event->event_type }}</td>
+                                        <td class="min-w-40 [overflow-wrap:anywhere]">{{ $event->event_details ?? '—' }}</td>
+                                        <td>{{ $event->officer_id ? $person($event->officer_id) : '—' }}</td>
+                                        <td class="text-right">
+                                            <button type="button" class="btn btn-outline btn-sm whitespace-nowrap"
+                                                    data-dialog-open="activity-detail-{{ $loop->index }}" aria-haspopup="dialog">
+                                                View Details<span class="sr-only"> for {{ $event->event_type }} at {{ $date($event->event_at, 'j M Y, g:i a') }}</span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr><td colspan="5" class="text-rs-muted">No activity recorded yet.</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
                 @endif
             </section>
         </div>
     </div>
+
+    @unless ($timelineError)
+        @foreach ($timeline as $event)
+            <?php
+                $ref = $event->event_id ?? null;
+                $kind = strtolower($event->event_type);
+                $assigned = str_contains($kind, 'assign');
+                $assignment = $assigned && $ref ? $assignments->firstWhere('case_assignment_id', $ref) : null;
+                $file = $ref && str_contains($kind, 'evidence') ? $evidence->firstWhere('evidence_id', $ref) : null;
+                $finding = $ref && (str_contains($kind, 'finding') || str_contains($kind, 'log')) ? $logs->firstWhere('log_id', $ref) : null;
+                $statement = $ref && str_contains($kind, 'statement') ? $statements->firstWhere('case_statement_id', $ref) : null;
+                $actor = $assigned ? ($assignment->assigned_by ?? null) : $event->officer_id;
+                $facts = [
+                    'Case ID' => $case->case_id,
+                    'Date & Time' => $date($event->event_at, 'j M Y, g:i:s a'),
+                    'Activity Type' => $event->event_type,
+                    'Performed By' => $actor ? $person($actor) : 'Not recorded',
+                    'Assigned Officer' => $assigned ? ($event->officer_id ? $person($event->officer_id) : 'Unknown') : null,
+                    'Details' => $event->event_details,
+                    'Description' => $file->description ?? null,
+                    'Finding' => $finding->findings ?? null,
+                    'Statement From' => $statement->full_name ?? null,
+                    'Record ID' => $ref,
+                ];
+            ?>
+            <x-dialog id="activity-detail-{{ $loop->index }}" title="Activity Details">
+                <dl class="p-4">
+                    @foreach ($facts as $label => $value)
+                        @if ($value !== null && $value !== '')
+                            <div class="flex flex-wrap gap-2 border-b border-rs-line py-2">
+                                <dt class="min-w-36 text-sm text-rs-muted">{{ $label }}</dt>
+                                <dd class="min-w-0 flex-1 whitespace-pre-line [overflow-wrap:anywhere]">{{ $value }}</dd>
+                            </div>
+                        @endif
+                    @endforeach
+                </dl>
+            </x-dialog>
+        @endforeach
+    @endunless
 
     <x-dialog id="log-dialog" title="Add A Finding To {{ $case->case_id }}" bag="log">
         <form method="POST" action="{{ route('police.cases.logs', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Adding..."
