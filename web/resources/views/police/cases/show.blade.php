@@ -6,26 +6,26 @@
     $openInspection = $inspections->first(fn ($i) => in_array($i->status, ['Requested', 'Scheduled', 'In Progress'], true));
     $lead = $assignments->where('assignment_status', '!=', 'Reassigned')->firstWhere('role_in_case', 'Lead Investigator');
     $steps = [
-        'officers' => ['shield-check', 'Assigned officers', $assignments->where('assignment_status', 'Active')->count(), 'active officer'],
+        'officers' => ['shield-check', 'Assigned Officers', $assignments->where('assignment_status', 'Active')->count(), 'active officer'],
         'vehicles' => ['car', 'Vehicles', $vehicles->count(), 'vehicle'],
-        'people' => ['users', 'People involved', $people->count(), 'person'],
-        'log' => ['notebook-pen', 'Investigation log', $logs->count(), 'finding'],
+        'people' => ['users', 'People Involved', $people->count(), 'person'],
+        'log' => ['notebook-pen', 'Investigation Log', $logs->count(), 'finding'],
         'evidence' => ['paperclip', 'Evidence', $evidence->count(), 'item'],
         'statements' => ['message-square', 'Statements', $statements->count(), 'statement'],
     ];
 @endphp
-<x-layouts.portal :title="$case->case_id" :heading="$case->case_name" :subheading="$case->case_id.' · opened '.$date($case->created_date, 'j M Y, g:i a')">
-    <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('police.cases.index') }}" class="font-semibold text-rs-blue underline">My cases</a>
+<x-layouts.portal :title="$case->case_id" :heading="ucwords($case->case_name)" :subheading="$case->case_id.' · opened '.$date($case->created_date, 'j M Y, g:i a')">
+    <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('police.cases.index') }}" class="font-semibold text-rs-blue underline">My Cases</a>
         <span class="text-rs-muted">/ {{ $case->case_id }}</span>
     </nav>
 
     <div class="case-file">
         @include('police.cases._case-styles')
-        <a class="case-link case-skip" href="#case-guide"><x-lucide-clipboard-list aria-hidden="true" /> Jump to case sections</a>
+        <a class="case-link case-skip" href="#case-guide"><x-lucide-clipboard-list aria-hidden="true" /> Jump To Case Sections</a>
         <section class="card case-overview" aria-labelledby="origin-heading">
             <div class="card-head">
                 <div class="case-meta">
-                    <h2 id="origin-heading"><x-lucide-folder-open aria-hidden="true" /> Case summary</h2>
+                    <h2 id="origin-heading"><x-lucide-folder-open aria-hidden="true" /> Case Summary</h2>
                     <x-status-badge :status="$case->case_status_name" />
                     <span>Updated {{ Carbon::parse($case->updated_date)->diffForHumans() }}@if ($closed) · Closed {{ $date($case->closed_date) }}@endif</span>
                 </div>
@@ -38,7 +38,7 @@
                             <option value="{{ $id }}" @selected($case->case_status_id === $id)>{{ $name }}</option>
                         @endforeach
                     </select>
-                    <button type="submit" class="btn btn-primary btn-sm"><span data-label>Save status</span></button>
+                    <button type="submit" class="btn btn-primary btn-sm"><span data-label>Save Status</span></button>
                 </form>
             </div>
             @if ($originError)
@@ -48,18 +48,18 @@
             @else
                 <div class="case-brief">
                     <div>
-                        <h3><x-lucide-map-pin aria-hidden="true" /> {{ $origin->location_description }}</h3>
+                        <h3><x-lucide-map-pin aria-hidden="true" /> {{ ucwords($origin->location_description) }}</h3>
                         <dl>
                             <div><dt>Incident</dt><dd>{{ $origin->report_type }}</dd></div>
                             <div><dt>Reported</dt><dd>{{ $date($origin->date_submitted, 'j M Y, g:i a') }}</dd></div>
-                            <div><dt>Reported by</dt><dd>{{ $origin->reporter_name }}@if ($origin->reporter_contact) · {{ $origin->reporter_contact }}@endif</dd></div>
-                            <div><dt>Lead investigator</dt><dd>{{ $lead ? $person($lead->officer_id) : 'Unassigned' }}</dd></div>
+                            <div><dt>Reported By</dt><dd>{{ $origin->reporter_name }}@if ($origin->reporter_contact) · {{ $origin->reporter_contact }}@endif</dd></div>
+                            <div><dt>Lead Investigator</dt><dd>{{ $lead ? $person($lead->officer_id) : 'Unassigned' }}</dd></div>
                         </dl>
                         @if ($origin->statement)
                             <blockquote tabindex="0" aria-label="Reporter statement">{{ $origin->statement }}</blockquote>
                         @endif
                         <a href="{{ route('police.reports.show', $origin->report_id) }}" class="case-link">
-                            Open report {{ $origin->report_id }} and attachments <x-lucide-arrow-up-right aria-hidden="true" />
+                            Open Report {{ $origin->report_id }} And Attachments <x-lucide-arrow-up-right aria-hidden="true" />
                         </a>
                     </div>
                     <div data-point-map data-lat="{{ $origin->latitude }}" data-lng="{{ $origin->longitude }}"
@@ -70,9 +70,9 @@
 
         <nav id="case-guide" class="card case-guide" aria-labelledby="guide-heading" tabindex="-1">
             <div class="case-meta">
-                <h2 id="guide-heading">Suggested order</h2>
+                <h2 id="guide-heading">Suggested Order</h2>
                 <span>Choose any section. You can return to it at any time.</span>
-                <a href="#activity" class="case-link"><x-lucide-history aria-hidden="true" /> Case activity</a>
+                <a href="#activity" class="case-link"><x-lucide-history aria-hidden="true" /> Case Activity</a>
             </div>
             <ol>
                 @foreach ($steps as $key => [$icon, $label, $total, $unit])
@@ -127,7 +127,7 @@
                           data-submitting="Adding..." data-confirm="Add this officer to the case?">
                         @csrf
                         <div class="field min-w-48 flex-1">
-                            <label for="add-officer">Add an officer</label>
+                            <label for="add-officer">Add An Officer</label>
                             <select id="add-officer" name="officer_ids[]" class="input" @error('officer_ids', 'officer') aria-invalid="true" aria-describedby="add-officer-error" @enderror>
                                 <option value="">Choose an officer</option>
                                 @foreach ($availableOfficers as $id => $name)
@@ -150,7 +150,7 @@
                         <x-dynamic-component :component="'lucide-'.$steps['vehicles'][0]" aria-hidden="true" />
                         {{ $steps['vehicles'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="vehicle-dialog">Add vehicle</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="vehicle-dialog">Add Vehicle</button>
                 </div>
                 @if ($vehicles->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No vehicles recorded yet. Add them before linking a driver or rider.</p>
@@ -174,14 +174,14 @@
                         <x-dynamic-component :component="'lucide-'.$steps['people'][0]" aria-hidden="true" />
                         {{ $steps['people'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="person-dialog">Add person</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="person-dialog">Add Person</button>
                 </div>
                 @if ($people->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No people recorded yet. You can add a witness or pedestrian without a vehicle.</p>
                 @else
                     <div tabindex="0" role="region" aria-labelledby="people-heading" class="table-wrap">
                         <table class="data-table">
-                            <thead><tr><th scope="col">Name</th><th scope="col">IC number</th><th scope="col">Role</th><th scope="col">Vehicle</th><th scope="col">Injury</th><th scope="col">Legal status</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
+                            <thead><tr><th scope="col">Name</th><th scope="col">IC Number</th><th scope="col">Role</th><th scope="col">Vehicle</th><th scope="col">Injury</th><th scope="col">Legal Status</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
                             <tbody>
                             @foreach ($people as $p)
                                 <tr>
@@ -207,7 +207,7 @@
                         <x-dynamic-component :component="'lucide-'.$steps['log'][0]" aria-hidden="true" />
                         {{ $steps['log'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="log-dialog">Add finding</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="log-dialog">Add Finding</button>
                 </div>
                 @if ($logs->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No findings yet. Add observations or record an investigation update.</p>
@@ -235,7 +235,7 @@
                         <x-dynamic-component :component="'lucide-'.$steps['evidence'][0]" aria-hidden="true" />
                         {{ $steps['evidence'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog">Upload evidence</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog">Upload Evidence</button>
                 </div>
                 @if ($evidence->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No evidence yet.</p>
@@ -266,11 +266,11 @@
                         {{ $steps['statements'][1] }}
                     </h2>
                     <button type="button" class="btn btn-outline btn-sm" data-dialog-open="statement-dialog" @disabled($people->isEmpty())
-                            @if ($people->isEmpty()) title="Add a person first" @endif>Record statement</button>
+                            @if ($people->isEmpty()) title="Add a person first" @endif>Record Statement</button>
                 </div>
                 @if ($statements->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">@if ($people->isEmpty())
-                        <a href="#case-people" class="case-link">Add a person</a> to link a statement to its author.
+                        <a href="#case-people" class="case-link">Add A Person</a> to link a statement to its author.
                     @else
                         No statements recorded yet.
                     @endif</p>
@@ -297,9 +297,9 @@
 
             <section id="case-inspections" tabindex="-1" class="card" aria-labelledby="inspections-heading">
                 <div class="card-head">
-                    <h2 id="inspections-heading"><x-lucide-traffic-cone aria-hidden="true" /> Road inspection</h2>
+                    <h2 id="inspections-heading"><x-lucide-traffic-cone aria-hidden="true" /> Road Inspection</h2>
                     @if (! $inspectionsError && ! $openInspection)
-                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="referral-dialog">Refer to inspectors</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="referral-dialog">Refer To Inspectors</button>
                     @endif
                 </div>
                 @if ($inspectionsError)
@@ -329,9 +329,9 @@
 
             <section id="case-violations" tabindex="-1" class="card" aria-labelledby="violations-heading">
                 <div class="card-head">
-                    <h2 id="violations-heading"><x-lucide-ticket aria-hidden="true" /> Traffic violations</h2>
+                    <h2 id="violations-heading"><x-lucide-ticket aria-hidden="true" /> Traffic Violations</h2>
                     @if (! $violationsError && $people->isNotEmpty() && $violationTypes->isNotEmpty())
-                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="case-violation-dialog">Record violation</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="case-violation-dialog">Record Violation</button>
                     @endif
                 </div>
                 @if ($violationsError)
@@ -360,8 +360,8 @@
 
             <section id="activity" class="card case-wide" aria-labelledby="case-activity-heading" tabindex="-1">
                 <div class="card-head">
-                    <h2 id="case-activity-heading"><x-lucide-history aria-hidden="true" /> Case activity</h2>
-                    <a class="case-link" href="#case-guide">Back to sections <x-lucide-arrow-up aria-hidden="true" /></a>
+                    <h2 id="case-activity-heading"><x-lucide-history aria-hidden="true" /> Case Activity</h2>
+                    <a class="case-link" href="#case-guide">Back To Sections <x-lucide-arrow-up aria-hidden="true" /></a>
                 </div>
                 @if ($timelineError)
                     <p class="p-3 text-sm text-rs-muted" role="alert">Case activity could not be loaded right now.</p>
@@ -383,7 +383,7 @@
         </div>
     </div>
 
-    <x-dialog id="log-dialog" title="Add a finding to {{ $case->case_id }}" bag="log">
+    <x-dialog id="log-dialog" title="Add A Finding To {{ $case->case_id }}" bag="log">
         <form method="POST" action="{{ route('police.cases.logs', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Adding..."
               data-confirm="Add this finding to the log?" data-confirm-detail="Log entries cannot be edited or removed later.">
             @csrf
@@ -396,25 +396,25 @@
             </div>
             <div class="flex flex-wrap justify-end gap-2">
                 <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                <button type="submit" class="btn btn-primary"><span data-label>Add to log</span></button>
+                <button type="submit" class="btn btn-primary"><span data-label>Add To Log</span></button>
             </div>
         </form>
     </x-dialog>
 
     {{-- Dialogs --}}
     @unless ($openInspection)
-        <x-dialog id="referral-dialog" title="Refer {{ $case->case_id }} to road inspectors" bag="referral">
+        <x-dialog id="referral-dialog" title="Refer {{ $case->case_id }} To Road Inspectors" bag="referral">
             <form method="POST" action="{{ route('police.cases.referral', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Sending...">
                 @csrf
                 <div class="field">
-                    <label for="ref-location">Stretch of road to check</label>
+                    <label for="ref-location">Stretch Of Road To Check</label>
                     <input id="ref-location" name="location_area" type="text" maxlength="200" class="input" autofocus
                            value="{{ old('location_area', $origin ? \Illuminate\Support\Str::beforeLast($origin->location_description, ',') : '') }}"
                            @error('location_area', 'referral') aria-invalid="true" aria-describedby="ref-location-error" @enderror>
                     @error('location_area', 'referral') <p id="ref-location-error" class="field-error">{{ $message }}</p> @enderror
                 </div>
                 <div class="field">
-                    <label for="ref-note">What should they look at?</label>
+                    <label for="ref-note">What Should They Look At?</label>
                     <textarea id="ref-note" name="request_note" rows="3" maxlength="500" class="input"
                               placeholder="e.g. Deep pothole in the left lane where the motorcycle skidded; the street light there is not working."
                               @error('request_note', 'referral') aria-invalid="true" aria-describedby="ref-note-error" @enderror>{{ old('request_note') }}</textarea>
@@ -424,7 +424,7 @@
                     When they finish, their findings are added to the log too.</p>
                 <div class="flex flex-wrap justify-end gap-3">
                     <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary"><span data-label>Send to road inspectors</span></button>
+                    <button type="submit" class="btn btn-primary"><span data-label>Send To Road Inspectors</span></button>
                 </div>
             </form>
         </x-dialog>
@@ -432,7 +432,7 @@
 
     @if ($people->isNotEmpty() && $violationTypes->isNotEmpty())
         {{-- Writes to the Enforcement database; the offender is a person from this case (Case database). --}}
-        <x-dialog id="case-violation-dialog" title="Record a violation for {{ $case->case_id }}" bag="caseViolation">
+        <x-dialog id="case-violation-dialog" title="Record A Violation For {{ $case->case_id }}" bag="caseViolation">
             <form method="POST" action="{{ route('police.cases.violations', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Recording...">
                 @csrf
                 <div class="grid gap-3 sm:grid-cols-2">
@@ -450,7 +450,7 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label for="cv-date">When the offence happened</label>
+                        <label for="cv-date">When The Offence Happened</label>
                         <input id="cv-date" name="violation_date" type="datetime-local" class="input"
                                value="{{ old('violation_date', Carbon::parse($origin->date_submitted ?? $case->created_date)->format('Y-m-d\TH:i')) }}"
                                @error('violation_date', 'caseViolation') aria-invalid="true" aria-describedby="cv-date-error" @enderror>
@@ -461,23 +461,23 @@
                 <x-violation-description id="cv-description" bag="caseViolation" placeholder="e.g. Skid marks show about 90 km/h in a 60 zone" />
                 <div class="flex flex-wrap justify-end gap-3">
                     <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary"><span data-label>Record violation</span></button>
+                    <button type="submit" class="btn btn-primary"><span data-label>Record Violation</span></button>
                 </div>
             </form>
         </x-dialog>
     @endif
 
-    <x-dialog id="person-dialog" title="Add a person to {{ $case->case_id }}" bag="person">
+    <x-dialog id="person-dialog" title="Add A Person To {{ $case->case_id }}" bag="person">
         <form method="POST" action="{{ route('police.cases.people', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Adding...">
             @csrf
             <div class="field">
-                <label for="person-full_name">Full name <span class="text-rs-red" aria-hidden="true">*</span></label>
+                <label for="person-full_name">Full Name <span class="text-rs-red" aria-hidden="true">*</span></label>
                 <input id="person-full_name" autofocus name="full_name" type="text" maxlength="150" required class="input" value="{{ old('full_name') }}" placeholder="As on their IC"
                        @error('full_name', 'person') aria-invalid="true" aria-describedby="person-full_name-error" @enderror>
                 @error('full_name', 'person') <p id="person-full_name-error" class="field-error">{{ $message }}</p> @enderror
             </div>
             <div class="field">
-                <label for="person-ic">IC number</label>
+                <label for="person-ic">IC Number</label>
                 <input id="person-ic" name="ic_number" type="text" inputmode="numeric" maxlength="14" class="input tabular-nums" data-ic-input
                        value="{{ old('ic_number') }}" placeholder="900101-04-5123" aria-describedby="person-ic-help @error('ic_number', 'person') person-ic-error @enderror"
                        @error('ic_number', 'person') aria-invalid="true" @enderror>
@@ -507,14 +507,14 @@
                     </select>
                 </div>
                 <div class="field">
-                    <label for="person-legal">Legal status</label>
+                    <label for="person-legal">Legal Status</label>
                     <select id="person-legal" name="legal_status_id" class="input">
                         @foreach ($lookups['legalStatuses'] as $id => $name)<option value="{{ $id }}" @selected(old('legal_status_id') === $id)>{{ $name }}</option>@endforeach
                     </select>
                 </div>
             </div>
             <div class="field">
-                <label for="person-contact">Phone or other contact</label>
+                <label for="person-contact">Phone Or Other Contact</label>
                 <input id="person-contact" name="contact_info" type="text" maxlength="50" class="input" value="{{ old('contact_info') }}" placeholder="012-345 6789">
             </div>
             <div class="field">
@@ -524,17 +524,17 @@
             </div>
             <div class="flex flex-wrap justify-end gap-3">
                 <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                <button type="submit" class="btn btn-primary"><span data-label>Add person</span></button>
+                <button type="submit" class="btn btn-primary"><span data-label>Add Person</span></button>
             </div>
         </form>
     </x-dialog>
 
-    <x-dialog id="vehicle-dialog" title="Add a vehicle to {{ $case->case_id }}" bag="vehicle">
+    <x-dialog id="vehicle-dialog" title="Add A Vehicle To {{ $case->case_id }}" bag="vehicle">
         <form method="POST" action="{{ route('police.cases.vehicles', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Adding...">
             @csrf
             <div class="grid gap-3 sm:grid-cols-2">
                 <div class="field">
-                    <label for="vehicle-plate">Plate number <span class="text-rs-red" aria-hidden="true">*</span></label>
+                    <label for="vehicle-plate">Plate Number <span class="text-rs-red" aria-hidden="true">*</span></label>
                     <input id="vehicle-plate" autofocus name="vehicle_plate_number_id" type="text" maxlength="20" required class="input uppercase" value="{{ old('vehicle_plate_number_id') }}"
                            placeholder="MCD 4821" autocapitalize="characters"
                            @error('vehicle_plate_number_id', 'vehicle') aria-invalid="true" aria-describedby="vehicle-plate-error" @enderror>
@@ -548,7 +548,7 @@
                 </div>
             </div>
             <div class="field">
-                <label for="vehicle-model">Make and model <span class="text-rs-red" aria-hidden="true">*</span></label>
+                <label for="vehicle-model">Make And Model <span class="text-rs-red" aria-hidden="true">*</span></label>
                 <input id="vehicle-model" name="vehicle_model" type="text" maxlength="100" required class="input" value="{{ old('vehicle_model') }}" placeholder="Perodua Myvi"
                        @error('vehicle_model', 'vehicle') aria-invalid="true" aria-describedby="vehicle-model-error" @enderror>
                 @error('vehicle_model', 'vehicle') <p id="vehicle-model-error" class="field-error">{{ $message }}</p> @enderror
@@ -561,12 +561,12 @@
             </div>
             <div class="flex flex-wrap justify-end gap-3">
                 <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                <button type="submit" class="btn btn-primary"><span data-label>Add vehicle</span></button>
+                <button type="submit" class="btn btn-primary"><span data-label>Add Vehicle</span></button>
             </div>
         </form>
     </x-dialog>
 
-    <x-dialog id="evidence-dialog" title="Upload evidence to {{ $case->case_id }}" bag="evidence">
+    <x-dialog id="evidence-dialog" title="Upload Evidence To {{ $case->case_id }}" bag="evidence">
         <form method="POST" action="{{ route('police.cases.evidence', $case->case_id) }}" enctype="multipart/form-data" class="grid gap-3 p-4" data-submitting="Uploading...">
             @csrf
             <div class="field">
@@ -594,12 +594,12 @@
     </x-dialog>
 
     @if ($people->isNotEmpty())
-        <x-dialog id="statement-dialog" title="Record a statement for {{ $case->case_id }}" bag="statement">
+        <x-dialog id="statement-dialog" title="Record A Statement For {{ $case->case_id }}" bag="statement">
             <form method="POST" action="{{ route('police.cases.statements', $case->case_id) }}" enctype="multipart/form-data" class="grid gap-3 p-4" data-submitting="Saving...">
                 @csrf
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="field">
-                        <label for="statement-person">Statement from</label>
+                        <label for="statement-person">Statement From</label>
                         <select id="statement-person" autofocus name="identity_id" class="input">
                             @foreach ($people as $p)<option value="{{ $p->identity_id }}" @selected(old('identity_id') === $p->identity_id)>{{ $p->full_name }} ({{ $p->role_name }})</option>@endforeach
                         </select>
@@ -612,7 +612,7 @@
                     </div>
                 </div>
                 <div class="field">
-                    <label for="statement-file">Signed statement <span class="text-rs-red" aria-hidden="true">*</span></label>
+                    <label for="statement-file">Signed Statement <span class="text-rs-red" aria-hidden="true">*</span></label>
                     <input id="statement-file" name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp" class="input py-2"
                            aria-describedby="statement-file-help @error('file', 'statement') statement-file-error @enderror" @error('file', 'statement') aria-invalid="true" @enderror>
                     <p id="statement-file-help" class="field-help">A scan or photo of the signed statement (PDF or image), up to 20 MB.</p>
@@ -620,7 +620,7 @@
                 </div>
                 <div class="flex flex-wrap justify-end gap-3">
                     <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary"><span data-label>Save statement</span></button>
+                    <button type="submit" class="btn btn-primary"><span data-label>Save Statement</span></button>
                 </div>
             </form>
         </x-dialog>
@@ -636,14 +636,14 @@
                 <p class="text-sm text-rs-muted">{{ $p->role_name }}@if ($p->vehicle_plate_number_id) of {{ $p->vehicle_plate_number_id }}@endif. Name and role are fixed once recorded.</p>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="field">
-                        <label for="edit-ic-{{ $p->identity_id }}">IC number</label>
+                        <label for="edit-ic-{{ $p->identity_id }}">IC Number</label>
                         <input id="edit-ic-{{ $p->identity_id }}" name="ic_number" type="text" inputmode="numeric" maxlength="14" class="input tabular-nums" data-ic-input
                                value="{{ $failed ? old('ic_number') : $p->ic_number }}" placeholder="900101-04-5123"
                                @if ($failed && $errors->editPerson->has('ic_number')) aria-invalid="true" aria-describedby="edit-ic-{{ $p->identity_id }}-error" @endif>
                         @if ($failed) @error('ic_number', 'editPerson') <p id="edit-ic-{{ $p->identity_id }}-error" class="field-error">{{ $message }}</p> @enderror @endif
                     </div>
                     <div class="field">
-                        <label for="edit-contact-{{ $p->identity_id }}">Phone or other contact</label>
+                        <label for="edit-contact-{{ $p->identity_id }}">Phone Or Other Contact</label>
                         <input id="edit-contact-{{ $p->identity_id }}" name="contact_info" type="text" maxlength="50" class="input"
                                value="{{ $failed ? old('contact_info') : $p->contact_info }}" placeholder="012-3456789">
                     </div>
@@ -654,7 +654,7 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label for="edit-legal-{{ $p->identity_id }}">Legal status</label>
+                        <label for="edit-legal-{{ $p->identity_id }}">Legal Status</label>
                         <select id="edit-legal-{{ $p->identity_id }}" name="legal_status_id" class="input">
                             @foreach ($lookups['legalStatuses'] as $id => $name)<option value="{{ $id }}" @selected(($failed ? old('legal_status_id') : $p->legal_status_id) === $id)>{{ $name }}</option>@endforeach
                         </select>
@@ -667,7 +667,7 @@
                 </div>
                 <div class="flex flex-wrap justify-end gap-2">
                     <button type="button" class="btn btn-outline" data-dialog-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary"><span data-label>Save changes</span></button>
+                    <button type="submit" class="btn btn-primary"><span data-label>Save Changes</span></button>
                 </div>
             </form>
         </x-dialog>

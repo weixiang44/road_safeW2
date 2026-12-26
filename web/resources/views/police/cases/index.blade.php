@@ -1,5 +1,5 @@
 @php use Illuminate\Support\Carbon; @endphp
-<x-layouts.portal title="Cases" heading="My cases" subheading="Cases assigned to you.">
+<x-layouts.portal title="Cases" heading="My Cases" subheading="Cases assigned to you.">
     <form method="GET" action="{{ route('police.cases.index') }}" class="card mb-3 flex flex-wrap items-end gap-2 p-2" role="search" data-autofilter>
         <div class="field min-w-48">
             <label for="status">Status</label>
@@ -40,8 +40,8 @@
                     <caption class="sr-only">{{ $data['cases']->total() }} cases, most recently updated first</caption>
                     <thead>
                     <tr>
-                        <th scope="col">Case</th><th scope="col">Location</th><th scope="col">Lead investigator</th>
-                        <th scope="col">Last update</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th>
+                        <th scope="col">Case</th><th scope="col">Location</th><th scope="col">Lead Investigator</th>
+                        <th scope="col">Last Update</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th>
                     </tr>
                     </thead>
                     <tbody>
@@ -50,7 +50,7 @@
                         <tr>
                             <td>
                                 <span class="id">{{ $case->case_id }}</span>
-                                <span class="block min-w-44 font-semibold">{{ $case->case_name }}</span>
+                                <span class="block min-w-44 font-semibold">{{ ucwords($case->case_name) }}</span>
 
                                 <div class="mt-1 flex flex-wrap gap-2 text-sm text-rs-muted">
                                     <span class="inline-flex items-center gap-1"><x-lucide-shield-check width="15" height="15" aria-hidden="true" /> {{ $case->active_officer_count }} active {{ $case->active_officer_count == 1 ? 'officer' : 'officers' }}</span>
