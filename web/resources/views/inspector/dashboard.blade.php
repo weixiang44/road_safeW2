@@ -31,6 +31,27 @@
                         <p class="border-t border-rs-line px-3 py-1.5 text-xs text-rs-muted">A hazard stays open until its repair is marked done. Where they are: the diamonds on the map.</p>
                     @endif
                 </section>
+                
+                <section class="card" aria-labelledby="severity-heading">
+                    <div class="card-head"><h2 id="severity-heading">Open hazards by severity</h2></div>
+                    <div class="grid grid-cols-2 gap-2 px-3 py-2">
+                        @foreach (['Critical', 'High', 'Medium', 'Low'] as $level)
+                            <div class="card px-3 py-2">
+                                <span class="block text-[13px] font-semibold text-rs-muted">{{ $level }}</span>
+                                <span class="block font-display text-2xl font-bold tabular-nums">{{ collect($data['byType'])->sum(fn ($counts) => $counts[$level] ?? 0) }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                </section>
+
+                <section class="card" aria-labelledby="actions-heading">
+                    <div class="card-head"><h2 id="actions-heading">Quick actions</h2></div>
+                    <div class="grid gap-2 px-3 py-2">
+                        <a href="{{ route('inspector.inspections.create') }}" class="btn btn-primary btn-sm">Schedule an inspection</a>
+                        <a href="{{ route('inspector.inspections.index') }}" class="btn btn-outline btn-sm">View my inspections</a>
+                        <a href="{{ route('inspector.actions') }}" class="btn btn-outline btn-sm">Update maintenance</a>
+                    </div>
+                </section>
             @endif
         </div>
     </div>

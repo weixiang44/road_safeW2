@@ -56,14 +56,20 @@
                     <table class="data-table" id="audit-table">
                         <caption class="sr-only">Audit log, newest first</caption>
                         <thead class="sticky top-0 z-10">
-                        <tr><th scope="col">User ID</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Action</th><th scope="col">Details</th><th scope="col">When</th></tr>
+                        <tr>
+    <th scope="col">User ID</th>
+    <th scope="col">Name</th>
+    <th scope="col">Role</th>
+    <th scope="col">Action</th>
+    <th scope="col">Details</th>
+    <th scope="col">When</th>
+</tr>
                         </thead>
                         <tbody>
                         @foreach ($data['entries'] as $e)
                             <tr>
                                 <td class="whitespace-nowrap font-mono text-[13px]">{{ $e->user_id ?? '-' }}</td>
                                 <td class="min-w-36 font-semibold">{{ $e->full_name ?? '-' }}</td>
-                                <td class="whitespace-nowrap">{{ $e->email ?? '-' }}</td>
                                 <td><span class="inline-flex whitespace-nowrap rounded-full bg-rs-canvas px-2.5 py-0.5 text-[13px] font-semibold text-rs-muted">{{ $e->role_name ?? '-' }}</span></td>
                                 <td><span class="badge {{ $actionClass($e->action) }}">{{ $e->action }}</span></td>
                                 <td class="min-w-56 [overflow-wrap:anywhere]">{{ $e->details }}@if ($e->record_id)<span class="block text-xs text-rs-muted">{{ $e->record_id }}</span>@endif</td>

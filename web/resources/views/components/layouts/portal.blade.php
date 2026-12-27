@@ -16,7 +16,9 @@
             ['Dashboard', 'inspector.dashboard', 'layout-dashboard', 'inspector.dashboard|inspector.map'],
             ['Inspections', 'inspector.inspections.index', 'clipboard-check', 'inspector.inspections.*'],
             ['Maintenance', 'inspector.actions', 'traffic-cone', 'inspector.actions'],
+            ['Audit log', 'inspector.audit', 'history', 'inspector.audit'],
         ],
+        
         'it' => [
     ['Audit trail', 'it.audit', 'scroll-text', 'it.audit*'],
     ['User management', 'it.users.index', 'users', 'it.users.*'],

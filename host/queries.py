@@ -308,6 +308,22 @@ QUERIES = {
     """,
     "params": [],
 },
+        "inspector_audit_log": {
+            "sql": """
+                SELECT
+                    audit_id,
+                    to_char(changed_at, 'DD/MM/YYYY HH24:MI') AS changed_at,
+                    table_name,
+                    operation,
+                    db_user,
+                    old_data::text AS old_data,
+                    new_data::text AS new_data
+                FROM audit_log
+                ORDER BY audit_id DESC
+                LIMIT 100
+            """,
+            "params": [],
+        },
         "hazard_record_list": {
             "sql": """
                 SELECT

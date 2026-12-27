@@ -105,7 +105,22 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
     Route::post('/hazards/{hazard}/actions', [Inspections::class, 'addAction'])->name('hazards.actions');
     Route::get('/repairs', [Inspections::class, 'actions'])->name('actions');
     Route::patch('/repairs/{action}', [Inspections::class, 'updateAction'])->name('actions.update');
+
+    
+    Route::get('/audit', function (\App\Services\HubApiService $hub) {
+        try {
+            $rows = $hub->query('pg2', 'inspector_audit_log')['rows'] ?? [];
+            $error = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $rows = [];
+            $error = 'Audit log could not be loaded.';
+        }
+
+        return view('inspector.audit', compact('rows', 'error'));
+    })->name('audit');
 });
+
 
 // IT officer (DFD 1.0): audit trail and database maintenance
 Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(function () {
