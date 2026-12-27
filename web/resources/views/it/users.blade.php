@@ -1,4 +1,3 @@
-
 <x-layouts.portal title="User management">
     <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>

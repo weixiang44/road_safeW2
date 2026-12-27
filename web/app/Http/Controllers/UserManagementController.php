@@ -19,16 +19,17 @@ public function index(Request $request)
     $search = trim($request->query('search', ''));
 
     $query = DB::connection('users')
-        ->table('USERS')
-        ->join('ROLE', 'USERS.role_id', '=', 'ROLE.role_id')
-        ->select(
-            'USERS.user_id',
-            'USERS.full_name',
-            'USERS.account_status',
-            'USERS.role_id',
-            'ROLE.role_name',
-            'USERS.created_at'
-        );
+    ->table('USERS')
+    ->join('ROLE', 'USERS.role_id', '=', 'ROLE.role_id')
+    ->select(
+        'USERS.user_id',
+        'USERS.full_name',
+        'USERS.account_status',
+        'USERS.role_id',
+        'ROLE.role_name',
+        'USERS.created_at'
+    )
+    ->whereNull('USERS.deleted_at');
 
     if ($search !== '') {
         $query->where(function ($q) use ($search) {
@@ -61,6 +62,7 @@ public function show(string $userId)
             'ROLE.role_name'
         )
         ->where('USERS.user_id', $userId)
+        ->whereNull('USERS.deleted_at')
         ->first();
 
     if (!$user) {
@@ -94,6 +96,15 @@ public function show(string $userId)
                     'SET @audit_user_id = ?, @audit_ip_address = ?',
                     [Auth::id(), $request->ip()]
                 );
+
+                $exists = $db->table('USERS')
+    ->where('user_id', $userId)
+    ->whereNull('deleted_at')
+    ->exists();
+
+if (!$exists) {
+    throw new \RuntimeException('User not found or already deleted.');
+}
 
                 try {
                     $db->statement(
@@ -204,14 +215,12 @@ public function store(Request $request)
 public function resetPassword(Request $request, string $userId)
 {
     $db = DB::connection('users');
-
     $temporaryPassword = Str::random(12);
 
     try {
         $db->transaction(function () use (
             $db, $request, $userId, $temporaryPassword
         ) {
-            // Set IT Officer details for the audit trigger.
             $db->statement(
                 'SET @audit_user_id = ?, @audit_ip_address = ?',
                 [Auth::id(), $request->ip()]
@@ -220,13 +229,16 @@ public function resetPassword(Request $request, string $userId)
             try {
                 $updated = $db->table('USERS')
                     ->where('user_id', $userId)
+                    ->whereNull('deleted_at')
                     ->update([
                         'password' => Hash::make($temporaryPassword),
                         'must_change_password' => true,
                     ]);
 
                 if ($updated === 0) {
-                    throw new \RuntimeException('User account not found.');
+                    throw new \RuntimeException(
+                        'User account not found or already deleted.'
+                    );
                 }
             } finally {
                 $db->statement(
@@ -274,9 +286,10 @@ public function toggleStatus(Request $request, string $userId)
 
             try {
                 $user = $db->table('USERS')
-                    ->where('user_id', $userId)
-                    ->lockForUpdate()
-                    ->first();
+    ->where('user_id', $userId)
+    ->whereNull('deleted_at')
+    ->lockForUpdate()
+    ->first();
 
                 if (!$user) {
                     throw new \RuntimeException('User not found.');
@@ -316,43 +329,56 @@ public function toggleStatus(Request $request, string $userId)
     }
 }
 
-public function destroy(Request $request, string $userId)
+public function destroy(string $userId)
 {
-    $db = DB::connection('users');
+    // Prevent IT Officer from deleting their own account
+    if (Auth::id() === $userId) {
+        return back()->with('error', 'You cannot delete your own account.');
+    }
+
+    $connection = DB::connection('users');
+
+    $connection->beginTransaction();
 
     try {
-        $db->transaction(function () use ($db, $request, $userId) {
-            $db->statement(
-                'SET @audit_user_id = ?, @audit_ip_address = ?',
-                [Auth::id(), $request->ip()]
-            );
+        $user = $connection->table('USERS')
+            ->where('user_id', $userId)
+            ->whereNull('deleted_at')
+            ->first();
 
-            try {
-                $deleted = $db->table('USERS')
-                    ->where('user_id', $userId)
-                    ->delete();
+        if (!$user) {
+            $connection->rollBack();
 
-                if ($deleted === 0) {
-                    throw new \RuntimeException('User account not found.');
-                }
-            } finally {
-                $db->statement(
-                    'SET @audit_user_id = NULL, @audit_ip_address = NULL'
-                );
-            }
-        });
+            return back()->with('error', 'User not found.');
+        }
 
-        return back()->with('success', 'User deleted successfully.');
+        // Set audit information for the database trigger
+        $connection->statement(
+            'SET @audit_user_id = ?, @audit_ip_address = ?',
+            [Auth::id(), request()->ip()]
+        );
 
-    } catch (Throwable $e) {
-        Log::error('User deletion failed', [
-            'user_id' => $userId,
-            'error' => $e->getMessage(),
-        ]);
+        // Soft delete: keep the record, mark it as deleted
+        $connection->table('USERS')
+            ->where('user_id', $userId)
+            ->whereNull('deleted_at')
+            ->update([
+                'deleted_at' => now(),
+            ]);
 
-        return back()->withErrors([
-            'delete' => 'Unable to delete user. The account may be linked to existing records.',
-        ]);
+        $connection->statement(
+            'SET @audit_user_id = NULL, @audit_ip_address = NULL'
+        );
+
+        $connection->commit();
+
+        return redirect()
+            ->route('it.users.index')
+            ->with('success', 'User account deleted successfully.');
+    } catch (\Throwable $e) {
+        $connection->rollBack();
+
+        return back()->with('error', 'Unable to delete user account.');
     }
 }
 

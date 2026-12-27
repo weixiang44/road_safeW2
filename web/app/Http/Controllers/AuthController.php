@@ -38,12 +38,18 @@ class AuthController extends Controller
                 ->withErrors(['login' => 'Enter an email address, or a 12-digit IC number such as 900101-04-5123.']);
         }
 
-        $credentials = [$field => $field === 'user_id' ? $ic : strtolower($login), 'password' => $data['password']];
-        if (! Auth::attempt($credentials)) {
+       $credentials = [
+    $field => $field === 'user_id' ? $ic : strtolower($login),
+    'password' => $data['password'],
+    'deleted_at' => null,
+];
+
+if (! Auth::attempt($credentials)) {
 
     $attemptedUser = DB::connection('users')
         ->table('USERS')
         ->where($field, $field === 'user_id' ? $ic : strtolower($login))
+        ->whereNull('deleted_at')
         ->first();
 
     Audit::log(
