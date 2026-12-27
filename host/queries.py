@@ -329,11 +329,29 @@ QUERIES = {
                 SELECT report_id, title, period, content::text AS content,
                        to_char(created_at, 'DD/MM/YYYY HH24:MI') AS created_at
                 FROM saved_report
+                WHERE is_deleted = 0
                 ORDER BY report_id DESC
                 LIMIT 50
             """,
             "params": [],
         },
+
+                "inspector_severity_summary": {
+            "sql": """
+                SELECT
+                    h.severity_level AS category,
+                    COUNT(*) AS total,
+                    COUNT(DISTINCT s.location_area) AS areas,
+                    ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM hazard_record), 1) AS percent
+                FROM hazard_record AS h
+                INNER JOIN inspection_schedule AS s
+                    ON s.schedule_id = h.schedule_id
+                GROUP BY h.severity_level
+                ORDER BY total DESC
+            """,
+            "params": [],
+        },
+
             "inspector_report_trend": {
             "sql": """
                 SELECT
@@ -1075,8 +1093,8 @@ ACTIONS = {
         },
         "delete_inspection_report": {
             "sql": """
-                DELETE FROM saved_report
-                WHERE report_id = ?::bigint
+                UPDATE saved_report SET is_deleted = 1
+                WHERE report_id = ?::bigint AND is_deleted = 0
                 RETURNING report_id;
             """,
             "params": ["report_id"],

@@ -130,14 +130,15 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
             $summary = $hub->query('pg2', 'report_summary')['rows'] ?? [];
             $trend = array_reverse($hub->query('pg2', 'inspector_report_trend', ['period' => $period])['rows'] ?? []);
             $saved = $hub->query('pg2', 'inspector_saved_reports')['rows'] ?? [];
+            $severity = $hub->query('pg2', 'inspector_severity_summary')['rows'] ?? [];
             $error = null;
         } catch (\Throwable $e) {
             report($e);
-            $summary = $trend = $saved = [];
+            $summary = $trend = $saved = $severity = [];
             $error = 'Report could not be loaded.';
         }
 
-        return view('inspector.report', compact('period', 'summary', 'trend', 'saved', 'error'));
+        return view('inspector.report', compact('period', 'summary', 'trend', 'saved', 'severity', 'error'));
     })->name('report');
 
     Route::post('/report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {

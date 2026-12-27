@@ -25,13 +25,45 @@
                 <div class="card-head"><h2>Hazards by type (bar chart)</h2></div>
                 <div class="grid gap-2 px-3 py-2">
                     @foreach ($summary as $row)
-                        <div class="grid grid-cols-[180px_1fr_40px] items-center gap-2 text-sm">
+                        <div class="items-center gap-2 text-sm" style="display: grid; grid-template-columns: 180px 1fr 40px;">
                             <span>{{ data_get($row, 'category') }}</span>
                             <span><span class="block h-3 bg-rs-amber" style="width: {{ (int) data_get($row, 'total') / $maxType * 100 }}%"></span></span>
                             <span class="text-right">{{ data_get($row, 'total') }}</span>
                         </div>
                     @endforeach
                 </div>
+            </section>
+
+            
+            <section class="card">
+                <div class="card-head"><h2>Hazards by severity (pie chart)</h2></div>
+                @php
+                    $colors = ['Critical' => '#b3261e', 'High' => '#c2410c', 'Medium' => '#f2b705', 'Low' => '#15803d'];
+                    $all = max(1, collect($severity)->sum(fn ($r) => (int) data_get($r, 'total')));
+                    $start = 0;
+                    $slices = [];
+                    foreach ($severity as $r) {
+                        $end = $start + (int) data_get($r, 'total') / $all * 100;
+                        $slices[] = ($colors[data_get($r, 'category')] ?? '#64748b')." {$start}% {$end}%";
+                        $start = $end;
+                    }
+                @endphp
+                @if (count($slices) === 0)
+                    <p class="px-3 py-2 text-sm text-rs-muted">No hazards recorded yet.</p>
+                @else
+                    <div class="px-3 py-2 text-sm" style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px;">
+                        <div role="img" aria-label="Hazards by severity" style="width: 180px; height: 180px; border-radius: 50%; background: conic-gradient({{ implode(', ', $slices) }});"></div>
+                        <ul>
+                            @foreach ($severity as $r)
+                                <li>
+                                    <span style="display: inline-block; width: 12px; height: 12px; background: {{ $colors[data_get($r, 'category')] ?? '#64748b' }};"></span>
+                                    <strong>{{ data_get($r, 'category') }}</strong>:
+                                    {{ data_get($r, 'total') }} hazards ({{ data_get($r, 'percent') }}%), {{ data_get($r, 'areas') }} areas
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
             </section>
 
             <section class="card">
