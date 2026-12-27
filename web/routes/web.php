@@ -120,7 +120,7 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
         return view('inspector.audit', compact('rows', 'error'));
     })->name('audit');
     
-    Route::get('/report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
+        Route::get('/report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
         $period = $request->query('period');
         if (! in_array($period, ['day', 'week', 'month', 'year'], true)) {
             $period = 'month';
@@ -129,15 +129,43 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
         try {
             $summary = $hub->query('pg2', 'report_summary')['rows'] ?? [];
             $trend = array_reverse($hub->query('pg2', 'inspector_report_trend', ['period' => $period])['rows'] ?? []);
+            $saved = $hub->query('pg2', 'inspector_saved_reports')['rows'] ?? [];
             $error = null;
         } catch (\Throwable $e) {
             report($e);
-            $summary = $trend = [];
+            $summary = $trend = $saved = [];
             $error = 'Report could not be loaded.';
         }
 
-        return view('inspector.report', compact('period', 'summary', 'trend', 'error'));
+        return view('inspector.report', compact('period', 'summary', 'trend', 'saved', 'error'));
     })->name('report');
+
+    Route::post('/report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:100'],
+            'period' => ['required', 'in:day,week,month,year'],
+        ]);
+
+        try {
+            $hub->postAction('pg2', 'save_inspection_report', $data + ['created_by' => (string) $request->user()->user_id]);
+        } catch (\Throwable $e) {
+            report($e);
+            return back()->with('error', 'Report could not be saved.');
+        }
+
+        return back()->with('success', 'Report saved.');
+    })->name('report.save');
+
+    Route::delete('/report/{report}', function (string $report, \App\Services\HubApiService $hub) {
+        try {
+            $hub->postAction('pg2', 'delete_inspection_report', ['report_id' => $report]);
+        } catch (\Throwable $e) {
+            report($e);
+            return back()->with('error', 'Report could not be deleted.');
+        }
+
+        return back()->with('success', 'Report deleted.');
+    })->whereNumber('report')->name('report.delete');
 });
 
 
