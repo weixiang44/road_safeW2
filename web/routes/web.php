@@ -119,6 +119,25 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
 
         return view('inspector.audit', compact('rows', 'error'));
     })->name('audit');
+    
+    Route::get('/report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
+        $period = $request->query('period');
+        if (! in_array($period, ['day', 'week', 'month', 'year'], true)) {
+            $period = 'month';
+        }
+
+        try {
+            $summary = $hub->query('pg2', 'report_summary')['rows'] ?? [];
+            $trend = array_reverse($hub->query('pg2', 'inspector_report_trend', ['period' => $period])['rows'] ?? []);
+            $error = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $summary = $trend = [];
+            $error = 'Report could not be loaded.';
+        }
+
+        return view('inspector.report', compact('period', 'summary', 'trend', 'error'));
+    })->name('report');
 });
 
 
@@ -137,6 +156,8 @@ Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(functio
     ->name('users.reset-password');
     Route::get('/users', [UserManagementController::class, 'index'])
     ->name('users.index');
+    Route::get('/users/{userId}', [UserManagementController::class, 'show'])
+    ->name('users.show');
     Route::get('/audit/export', [SystemController::class, 'export'])->name('audit.export');
     Route::get('/maintenance', [BackupController::class, 'index'])->name('backups');
     Route::post('/maintenance/backups', [BackupController::class, 'store'])->name('backups.store');

@@ -1,0 +1,61 @@
+<x-layouts.portal title="Inspector report" heading="Road inspection report" subheading="Hazard summary and trend">
+    @if ($error)
+        <div class="card"><x-db-error :message="$error" /></div>
+    @else
+        @php
+            $totals = collect($summary)->map(fn ($r) => (int) data_get($r, 'total'));
+            $maxType = max(1, $totals->max() ?? 0);
+            $maxTrend = max(1, collect($trend)->max(fn ($r) => (int) data_get($r, 'total')) ?? 0);
+            $count = count($trend);
+            $points = collect($trend)->values()->map(fn ($r, $i) => [
+                'x' => $count > 1 ? 30 + $i * 540 / ($count - 1) : 300,
+                'y' => 170 - (int) data_get($r, 'total') / $maxTrend * 140,
+                'total' => data_get($r, 'total'),
+                'label' => data_get($r, 'label'),
+            ]);
+        @endphp
+
+        <div class="grid gap-3">
+            <section class="card">
+                <div class="card-head"><h2>Summary</h2></div>
+                <p class="px-3 py-2 text-sm">Total hazards recorded: <strong>{{ $totals->sum() }}</strong> in {{ $totals->count() }} types.</p>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h2>Hazards by type (bar chart)</h2></div>
+                <div class="grid gap-2 px-3 py-2">
+                    @foreach ($summary as $row)
+                        <div class="grid grid-cols-[180px_1fr_40px] items-center gap-2 text-sm">
+                            <span>{{ data_get($row, 'category') }}</span>
+                            <span><span class="block h-3 bg-rs-amber" style="width: {{ (int) data_get($row, 'total') / $maxType * 100 }}%"></span></span>
+                            <span class="text-right">{{ data_get($row, 'total') }}</span>
+                        </div>
+                    @endforeach
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h2>Hazards reported over time (line chart)</h2></div>
+                <div class="flex flex-wrap gap-2 px-3 py-2">
+                    @foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $key => $text)
+                        <a href="{{ route('inspector.report', ['period' => $key]) }}" class="btn btn-sm {{ $period === $key ? 'btn-primary' : 'btn-outline' }}">{{ $text }}</a>
+                    @endforeach
+                </div>
+                @if ($count === 0)
+                    <p class="px-3 py-2 text-sm text-rs-muted">No hazards recorded yet.</p>
+                @else
+                    <svg viewBox="0 0 600 200" class="w-full px-3 text-rs-blue" style="max-height: 280px" role="img" aria-label="Hazards over time">
+                        <line x1="30" y1="170" x2="570" y2="170" stroke="currentColor" opacity="0.3" />
+                        <polyline fill="none" stroke="currentColor" stroke-width="2" points="{{ $points->map(fn ($p) => $p['x'].','.$p['y'])->implode(' ') }}" />
+                        @foreach ($points as $p)
+                            <circle cx="{{ $p['x'] }}" cy="{{ $p['y'] }}" r="4" fill="currentColor"><title>{{ $p['label'] }}: {{ $p['total'] }}</title></circle>
+                            <text x="{{ $p['x'] }}" y="{{ $p['y'] - 8 }}" text-anchor="middle" font-size="10" fill="currentColor">{{ $p['total'] }}</text>
+                        @endforeach
+                        <text x="30" y="188" font-size="10" fill="currentColor">{{ $points->first()['label'] }}</text>
+                        <text x="570" y="188" text-anchor="end" font-size="10" fill="currentColor">{{ $points->last()['label'] }}</text>
+                    </svg>
+                @endif
+            </section>
+        </div>
+    @endif
+</x-layouts.portal>

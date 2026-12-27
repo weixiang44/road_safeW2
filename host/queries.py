@@ -324,6 +324,31 @@ QUERIES = {
             """,
             "params": [],
         },
+                "inspector_saved_reports": {
+            "sql": """
+                SELECT report_id, title, period, content::text AS content,
+                       to_char(created_at, 'DD/MM/YYYY HH24:MI') AS created_at
+                FROM saved_report
+                ORDER BY report_id DESC
+                LIMIT 50
+            """,
+            "params": [],
+        },
+            "inspector_report_trend": {
+            "sql": """
+                SELECT
+                    to_char(bucket, 'DD/MM/YYYY') AS label,
+                    COUNT(*) AS total
+                FROM (
+                    SELECT date_trunc(?::text, reported_at::timestamp) AS bucket
+                    FROM hazard_record
+                ) AS t
+                GROUP BY bucket
+                ORDER BY bucket DESC
+                LIMIT 30
+            """,
+            "params": ["period"],
+        },
         "hazard_record_list": {
             "sql": """
                 SELECT
@@ -1034,6 +1059,29 @@ ACTIONS = {
                 "action_details", "assigned_agency", "assigned_to", "user_id", "hazard_id",
             ],
         },
+
+        "save_inspection_report": {
+            "sql": """
+                INSERT INTO saved_report (title, period, content, created_by)
+                SELECT ?, ?, COALESCE(jsonb_object_agg(hazard_type, total), '{}'::jsonb), ?
+                FROM (
+                    SELECT hazard_type, COUNT(*) AS total
+                    FROM hazard_record
+                    GROUP BY hazard_type
+                ) AS t
+                RETURNING report_id;
+            """,
+            "params": ["title", "period", "created_by"],
+        },
+        "delete_inspection_report": {
+            "sql": """
+                DELETE FROM saved_report
+                WHERE report_id = ?::bigint
+                RETURNING report_id;
+            """,
+            "params": ["report_id"],
+        },
+
                 "update_maintenance_status": {
             "sql": """
                 UPDATE corrective_action

@@ -17,6 +17,7 @@
             ['Inspections', 'inspector.inspections.index', 'clipboard-check', 'inspector.inspections.*'],
             ['Maintenance', 'inspector.actions', 'traffic-cone', 'inspector.actions'],
             ['Audit log', 'inspector.audit', 'history', 'inspector.audit'],
+            ['Report', 'inspector.report', 'file-text', 'inspector.report'],
         ],
         
         'it' => [

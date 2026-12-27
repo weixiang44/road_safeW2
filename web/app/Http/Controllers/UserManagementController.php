@@ -13,6 +13,7 @@ use Throwable;
 class UserManagementController extends Controller
 {
    
+
 public function index(Request $request)
 {
     $search = trim($request->query('search', ''));
@@ -23,8 +24,6 @@ public function index(Request $request)
         ->select(
             'USERS.user_id',
             'USERS.full_name',
-            'USERS.email',
-            'USERS.phone_number',
             'USERS.account_status',
             'USERS.role_id',
             'ROLE.role_name',
@@ -34,8 +33,7 @@ public function index(Request $request)
     if ($search !== '') {
         $query->where(function ($q) use ($search) {
             $q->where('USERS.full_name', 'LIKE', "%{$search}%")
-                ->orWhere('USERS.user_id', 'LIKE', "%{$search}%")
-                ->orWhere('USERS.email', 'LIKE', "%{$search}%");
+                ->orWhere('USERS.user_id', 'LIKE', "%{$search}%");
         });
     }
 
@@ -45,6 +43,31 @@ public function index(Request $request)
         ->withQueryString();
 
     return view('it.users', compact('users', 'search'));
+}
+
+public function show(string $userId)
+{
+    $user = DB::connection('users')
+        ->table('USERS')
+        ->join('ROLE', 'USERS.role_id', '=', 'ROLE.role_id')
+        ->select(
+            'USERS.user_id',
+            'USERS.full_name',
+            'USERS.email',
+            'USERS.phone_number',
+            'USERS.account_status',
+            'USERS.role_id',
+            'USERS.created_at',
+            'ROLE.role_name'
+        )
+        ->where('USERS.user_id', $userId)
+        ->first();
+
+    if (!$user) {
+        abort(404, 'User not found.');
+    }
+
+    return view('it.user-manage', compact('user'));
 }
 
     public function update(Request $request, string $userId)

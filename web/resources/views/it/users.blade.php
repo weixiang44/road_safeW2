@@ -180,194 +180,61 @@ function formatPhone(input) {
 </div>
 
 
-        <div class="table-wrap overflow-x-auto border-t border-rs-line">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>IC number</th>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Phone</th>
-                        <th>Role</th>
-                        <th>Status</th>
-                        <th>Created</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse ($users as $user)
-                        <tr>
-                            <td class="whitespace-nowrap font-mono text-sm">
-                                {{ $user->user_id }}
-                            </td>
-                            <td class="font-semibold">{{ $user->full_name }}</td>
-                            <td>{{ $user->email }}</td>
-                            <td>{{ $user->phone_number ?? '-' }}</td>
-                            <td>{{ $user->role_name }}</td>
-                            <td>
-                                <span class="badge
-    {{ $user->account_status === 'Active'
-        ? 'badge-verified'
-        : ($user->account_status === 'Suspended'
-            ? 'badge-rejected'
-            : 'badge-pending') }}">
-    {{ $user->account_status }}
-</span>
-                            </td>
-                            <td class="whitespace-nowrap">
-                                {{ \Illuminate\Support\Carbon::parse($user->created_at)->format('j M Y') }}
-                            </td>
-                            
-<td>
-    
-<div class="relative inline-block z-30">
-    <details class="relative user-manage-dropdown">
-       <summary class="btn btn-outline list-none flex items-center justify-between gap-2">
-    Manage
+<div class="table-wrap overflow-x-auto border-t border-rs-line">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Manage</th>
+            </tr>
+        </thead>
 
-    <x-lucide-chevron-down
-        class="h-4 w-4 transition-transform duration-200 manage-arrow"
-    />
-</summary>
+        <tbody>
+            @forelse ($users as $user)
+                <tr>
+                    <td class="font-semibold">
+                        {{ $user->full_name }}
+                    </td>
 
-        <div class="mt-2 w-48 rounded-lg border border-rs-line bg-white p-2 shadow-lg">
+                    <td>
+                        {{ $user->role_name }}
+                    </td>
 
-            {{-- Edit --}}
-           <button
-    type="button"
-    class="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-rs-canvas"
-    onclick="
-        this.closest('details').open = false;
-        document.getElementById('edit-user-{{ $user->user_id }}').classList.remove('hidden');
-    ">
-    Edit account
-</button>
+                    <td>
+                        <span class="badge
+                            {{ $user->account_status === 'Active'
+                                ? 'badge-verified'
+                                : ($user->account_status === 'Suspended'
+                                    ? 'badge-rejected'
+                                    : 'badge-pending') }}">
+                            {{ $user->account_status }}
+                        </span>
+                    </td>
 
-            {{-- Reset Password --}}
-            <form method="POST"
-                  action="{{ route('it.users.reset-password', $user->user_id) }}"
-                  onsubmit="return confirm('Are you sure you want to reset this user password?');">
-                @csrf
-                <button type="submit"
-                        class="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-rs-canvas">
-                    Reset password
-                </button>
-            </form>
-
-            {{-- Suspend / Activate --}}
-            @if (Auth::id() !== $user->user_id)
-                <form method="POST"
-                      action="{{ route('it.users.toggle-status', $user->user_id) }}"
-                      onsubmit="return confirm('Are you sure you want to {{ $user->account_status === 'Active' ? 'suspend' : 'activate' }} this account?');">
-                    @csrf
-                    <button type="submit"
-                            class="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-rs-canvas">
-                        {{ $user->account_status === 'Active' ? 'Suspend account' : 'Activate account' }}
-                    </button>
-                </form>
-            @endif
-
-            {{-- Delete --}}
-            <div class="my-1 border-t border-rs-line"></div>
-
-            <form method="POST"
-                  action="{{ route('it.users.destroy', $user->user_id) }}"
-                  onsubmit="return confirm('Are you sure you want to delete this user account? This action cannot be undone.');">
-                @csrf
-                @method('DELETE')
-
-                <button type="submit"
-                        class="w-full rounded-md px-3 py-2 text-left text-sm text-rs-red hover:bg-rs-red-100">
-                    Delete account
-                </button>
-            </form>
-
-        </div>
-    </details>
+                    <td>
+                        <a href="{{ route('it.users.show', $user->user_id) }}"
+                           class="btn btn-outline btn-sm">
+                            <x-lucide-user-round aria-hidden="true" />
+                            Manage
+                        </a>
+                    </td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="4" class="text-center text-rs-muted">
+                        No users found.
+                    </td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
 </div>
 
-
-    {{-- Edit User Form --}}
-    <div id="edit-user-{{ $user->user_id }}"
-         class="hidden mt-3 min-w-64 rounded-lg border border-rs-line p-3">
-
-        <h3 class="mb-3 font-bold">Edit User Account</h3>
-
-        <form method="POST"
-              action="{{ route('it.users.update', $user->user_id) }}"
-              class="grid gap-3">
-            @csrf
-            @method('PUT')
-
-            <div class="field">
-                <label>Full name</label>
-                <input type="text" name="full_name"
-                       class="input"
-                       value="{{ $user->full_name }}" required>
-            </div>
-
-            <div class="field">
-                <label>Email</label>
-                <input type="email" name="email"
-                       class="input"
-                       value="{{ $user->email }}" required>
-            </div>
-
-            <div class="field">
-                <label>Phone number</label>
-                <input type="text" name="phone_number"
-                       class="input"
-                       value="{{ $user->phone_number }}">
-            </div>
-
-            <div class="field">
-                <label>Account role</label>
-                <select name="role_id" class="input" required>
-                    <option value="ROL0001" {{ $user->role_id == 'ROL0001' ? 'selected' : '' }}>Public</option>
-                    <option value="ROL0002" {{ $user->role_id == 'ROL0002' ? 'selected' : '' }}>Traffic Police</option>
-                    <option value="ROL0003" {{ $user->role_id == 'ROL0003' ? 'selected' : '' }}>Road Inspector</option>
-                    <option value="ROL0004" {{ $user->role_id == 'ROL0004' ? 'selected' : '' }}>IT Officer</option>
-                </select>
-            </div>
-
-            <div class="field">
-                <label>Account status</label>
-                <select name="account_status" class="input" required>
-                    <option value="Active" {{ $user->account_status == 'Active' ? 'selected' : '' }}>Active</option>
-                    <option value="Pending" {{ $user->account_status == 'Pending' ? 'selected' : '' }}>Pending</option>
-                    <option value="Suspended" {{ $user->account_status == 'Suspended' ? 'selected' : '' }}>Suspended</option>
-                </select>
-            </div>
-
-            <div class="flex gap-2">
-                <button type="submit" class="btn btn-primary">
-                    Save Changes
-                </button>
-
-                <button type="button" class="btn btn-outline"
-                        onclick="document.getElementById('edit-user-{{ $user->user_id }}').classList.add('hidden')">
-                    Cancel
-                </button>
-            </div>
-        </form>
-    </div>
-</td>
-
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="8" class="text-center text-rs-muted">
-                                No users found.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-
-        <div class="border-t border-rs-line px-4 py-3">
-            {{ $users->links() }}
-        </div>
+<div class="border-t border-rs-line px-4 py-3">
+    {{ $users->links() }}
+</div>
     </section>
     <script>
 document.querySelectorAll('.user-manage-dropdown').forEach((dropdown) => {
