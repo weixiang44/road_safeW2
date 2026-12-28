@@ -383,7 +383,9 @@ public function storeForPatrol(Request $request, string $activityId): RedirectRe
     {
         // The case and the person live in the Case database (MySQL); check both before writing to PostgreSQL.
         $cases = DB::connection('cases');
-        abort_unless($cases->table('ACCIDENT_CASE')->where('case_id', $caseId)->exists(), 404);
+        $case = $cases->table('ACCIDENT_CASE')->where('case_id', $caseId)->first();
+        abort_unless($case, 404);
+        abort_if($case->case_status_id === CaseController::CLOSED, 403);
         abort_unless($cases->table('CASE_ASSIGNMENT')->where('case_id', $caseId)->where('officer_id', $request->user()->user_id)
             ->where('assignment_status', 'Active')->exists(), 403, "Case {$caseId} is assigned to other officers.");
 

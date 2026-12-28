@@ -5,6 +5,14 @@
     $person = fn ($id) => $names[$id] ?? 'Unknown officer';
     $openInspection = $inspections->first(fn ($i) => in_array($i->status, ['Requested', 'Scheduled', 'In Progress'], true));
     $lead = $assignments->where('assignment_status', '!=', 'Reassigned')->firstWhere('role_in_case', 'Lead Investigator');
+    $isSenior = auth()->user()->isSeniorPolice();
+    $mine = $assignments->where('assignment_status', $closed ? 'Completed' : 'Active')
+        ->firstWhere('officer_id', auth()->id());
+    $canInvestigate = ! $closed && $mine !== null;
+    $canManageTeam = $canInvestigate && $isSenior;
+    $isLead = $canInvestigate && $mine->role_in_case === 'Lead Investigator';
+    $canUpdateStatus = ($isSenior && $mine !== null) || $isLead;
+    $leadStatuses = \App\Http\Controllers\Police\CaseController::LEAD_STATUSES;
     $steps = [
         'officers' => ['shield-check', 'Assigned Officers', $assignments->where('assignment_status', 'Active')->count(), 'active officer'],
         'vehicles' => ['car', 'Vehicles', $vehicles->count(), 'vehicle'],
@@ -29,17 +37,24 @@
                     <x-status-badge :status="$case->case_status_name" />
                     <span>Updated {{ Carbon::parse($case->updated_date)->diffForHumans() }}@if ($closed) · Closed {{ $date($case->closed_date) }}@endif</span>
                 </div>
-                <form method="POST" action="{{ route('police.cases.status', $case->case_id) }}" class="flex flex-wrap items-center gap-2" data-submitting="Saving..."
-                      data-confirm="Change the case status?">
-                    @csrf
-                    <label for="case_status_id" class="text-[13px] font-semibold">Status</label>
-                    <select id="case_status_id" name="case_status_id" class="input w-auto min-w-44">
-                        @foreach ($lookups['statuses'] as $id => $name)
-                            <option value="{{ $id }}" @selected($case->case_status_id === $id)>{{ $name }}</option>
-                        @endforeach
-                    </select>
-                    <button type="submit" class="btn btn-primary btn-sm"><span data-label>Save Status</span></button>
-                </form>
+                    @if ($canUpdateStatus)
+                    <form method="POST" action="{{ route('police.cases.status', $case->case_id) }}"
+                          class="flex flex-wrap items-center gap-2" data-submitting="Saving..."
+                          data-confirm="Change the case status?">
+                        @csrf
+                        <label for="case_status_id" class="text-[13px] font-semibold">Status</label>
+                        <select id="case_status_id" name="case_status_id" class="input w-auto min-w-44" required>
+                            @if (!$isSenior && !in_array($case->case_status_id, $leadStatuses, true))
+                                <option value="" selected disabled>Choose investigation status</option>
+                            @endif
+                            @foreach ($lookups['statuses'] as $id => $name)
+                                @continue(!$isSenior && !in_array($id, $leadStatuses, true))
+                                <option value="{{ $id }}" @selected($case->case_status_id === $id)>{{ $name }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit" class="btn btn-primary btn-sm"><span data-label>Save Status</span></button>
+                    </form>
+                @endif
             </div>
             @if ($originError)
                 <x-db-error :message="$originError" />
@@ -104,16 +119,45 @@
                         @foreach ($assignments as $a)
                             <tr>
                                 <td @class(['font-semibold', 'text-rs-muted line-through' => $a->assignment_status === 'Reassigned'])>{{ $person($a->officer_id) }}</td>
-                                <td class="whitespace-nowrap">{{ $a->role_in_case === 'Lead Investigator' ? 'Lead investigator' : 'Assisting officer' }}</td>
+                                    @php($account = $teamUsers->get($a->officer_id))
+                                    <td class="whitespace-nowrap">
+                                        @if ($a->role_in_case === 'Lead Investigator')
+                                            <strong>Lead Investigator</strong>
+                                        @elseif ($account?->role_id === \App\Models\User::ROLE_SENIOR_POLICE)
+                                            <strong>Case Supervisor</strong>
+                                        @else
+                                            <strong>Assisting Officer</strong>
+                                        @endif
+                                </td>
                                 <td class="whitespace-nowrap tabular-nums">{{ $date($a->assigned_date) }}</td>
                                 <td>{{ $a->assignment_status }}</td>
-                                <td class="text-right">
-                                    @if (auth()->user()->isSeniorPolice() && !$closed && $a->assignment_status === 'Active' && $a->officer_id !== auth()->user()->id)
-                                        <form method="POST" action="{{ route('police.cases.officers.remove', [$case->case_id, $a->case_assignment_id]) }}"
-                                              data-confirm="Remove {{ $person($a->officer_id) }} from this case?">
-                                            @csrf @method('DELETE')
-                                            <button type="submit" class="btn btn-outline btn-sm">Remove<span class="sr-only"> {{ $person($a->officer_id) }}</span></button>
-                                        </form>
+                                    <td class="text-right">
+                                    @if ($canManageTeam && $a->assignment_status === 'Active'
+                                        && $a->officer_id !== auth()->id()
+                                        && $a->role_in_case === 'Assisting Officer'
+                                        && $account?->role_id === \App\Models\User::ROLE_POLICE)
+                                        <div class="flex flex-wrap justify-end gap-2">
+                                            @if ($account->account_status === 'Active')
+                                                <form method="POST"
+                                                      action="{{ route('police.cases.officers.lead', [$case->case_id, $a->case_assignment_id]) }}"
+                                                      data-confirm="Make {{ $person($a->officer_id) }} lead? The current lead stays on the team.">
+                                                    @csrf
+                                                    @method('PATCH')
+                                                    <button type="submit" class="btn btn-primary btn-sm">
+                                                        Make Lead<span class="sr-only"> {{ $person($a->officer_id) }}</span>
+                                                    </button>
+                                                </form>
+                                            @endif
+                                            <form method="POST"
+                                                  action="{{ route('police.cases.officers.remove', [$case->case_id, $a->case_assignment_id]) }}"
+                                                  data-confirm="Remove {{ $person($a->officer_id) }} from this case?">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-outline btn-sm">
+                                                    Remove<span class="sr-only"> {{ $person($a->officer_id) }}</span>
+                                                </button>
+                                            </form>
+                                        </div>
                                     @endif
                                 </td>
                             </tr>
@@ -121,7 +165,7 @@
                         </tbody>
                     </table>
                 </div>
-                @if (auth()->user()->isSeniorPolice() && !$closed && $availableOfficers->isNotEmpty())
+                 @if ($canManageTeam && $availableOfficers->isNotEmpty())
                     {{-- One officer at a time: a plain dropdown works with a keyboard and on phones. --}}
                     <form method="POST" action="{{ route('police.cases.officers', $case->case_id) }}" class="flex flex-wrap items-end gap-2 border-t border-rs-line px-3 py-2"
                           data-submitting="Adding..." data-confirm="Add this officer to the case?">
@@ -150,7 +194,12 @@
                         <x-dynamic-component :component="'lucide-'.$steps['vehicles'][0]" aria-hidden="true" />
                         {{ $steps['vehicles'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="vehicle-dialog">Add Vehicle</button>
+                    @if ($canInvestigate)
+                <button type="button" class="btn btn-outline btn-sm"
+                        data-dialog-open="vehicle-dialog">
+                    Add Vehicle
+                </button>
+            @endif
                 </div>
                 @if ($vehicles->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No vehicles recorded yet. Add them before linking a driver or rider.</p>
@@ -174,7 +223,12 @@
                         <x-dynamic-component :component="'lucide-'.$steps['people'][0]" aria-hidden="true" />
                         {{ $steps['people'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="person-dialog">Add Person</button>
+                   @if ($canInvestigate)
+                    <button type="button" class="btn btn-outline btn-sm"
+                         data-dialog-open="person-dialog">
+                        Add Person
+                    </button>
+                    @endif
                 </div>
                 @if ($people->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No people recorded yet. You can add a witness or pedestrian without a vehicle.</p>
@@ -192,7 +246,18 @@
                                     <td class="whitespace-nowrap">{{ $p->vehicle_plate_number_id ?: '-' }}</td>
                                     <td>{{ $p->injury_status_name }}</td>
                                     <td>{{ $p->legal_status_name }}</td>
-                                    <td class="text-right"><button type="button" class="btn btn-outline btn-sm" data-dialog-open="edit-person-{{ $p->identity_id }}">Edit<span class="sr-only"> {{ $p->full_name }}</span></button></td>
+                                    <td class="text-right">
+                                        @if ($canInvestigate)
+                                            <button type="button"
+                                              class="btn btn-outline btn-sm"
+                                              data-dialog-open="edit-person-{{ $p->identity_id }}">
+                                            Edit
+                                            <span class="sr-only">
+                                                {{ $p->full_name }}
+                                            </span>
+                                        </button>
+                                    @endif
+                                </td>
                                 </tr>
                             @endforeach
                             </tbody>
@@ -207,7 +272,12 @@
                         <x-dynamic-component :component="'lucide-'.$steps['log'][0]" aria-hidden="true" />
                         {{ $steps['log'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="log-dialog">Add Finding</button>
+                    @if ($canInvestigate)
+                        <button type="button" class="btn btn-outline btn-sm"
+                                 data-dialog-open="log-dialog">
+                        Add Finding
+                     </button>
+                @endif
                 </div>
                 @if ($logs->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No findings yet. Add observations or record an investigation update.</p>
@@ -235,7 +305,10 @@
                         <x-dynamic-component :component="'lucide-'.$steps['evidence'][0]" aria-hidden="true" />
                         {{ $steps['evidence'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog">Upload Evidence</button>
+                    @if ($canInvestigate)
+                        <button type="button" class="btn btn-outline btn-sm" 
+                            data-dialog-open="evidence-dialog">Upload Evidence</button>
+                    @endif
                 </div>
                 @if ($evidence->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">No evidence yet.</p>
@@ -265,8 +338,17 @@
                         <x-dynamic-component :component="'lucide-'.$steps['statements'][0]" aria-hidden="true" />
                         {{ $steps['statements'][1] }}
                     </h2>
-                    <button type="button" class="btn btn-outline btn-sm" data-dialog-open="statement-dialog" @disabled($people->isEmpty())
-                            @if ($people->isEmpty()) title="Add a person first" @endif>Record Statement</button>
+                  @if ($canInvestigate)
+                    <button type="button"
+                         class="btn btn-outline btn-sm"
+                        data-dialog-open="statement-dialog"
+                         @disabled($people->isEmpty())
+                        @if ($people->isEmpty())
+                        title="Add a person first"
+                     @endif>
+                Record Statement
+                </button>
+            @endif
                 </div>
                 @if ($statements->isEmpty())
                     <p class="p-3 text-sm text-rs-muted">@if ($people->isEmpty())
@@ -298,9 +380,12 @@
             <section id="case-inspections" tabindex="-1" class="card" aria-labelledby="inspections-heading">
                 <div class="card-head">
                     <h2 id="inspections-heading"><x-lucide-traffic-cone aria-hidden="true" /> Road Inspection</h2>
-                    @if (! $inspectionsError && ! $openInspection)
-                        <button type="button" class="btn btn-outline btn-sm" data-dialog-open="referral-dialog">Refer To Inspectors</button>
-                    @endif
+                    @if ($canInvestigate && ! $inspectionsError && ! $openInspection)
+                     <button type="button" class="btn btn-outline btn-sm"
+                        data-dialog-open="referral-dialog">
+                     Refer To Inspectors
+                    </button>
+                @endif
                 </div>
                 @if ($inspectionsError)
                     <x-db-error :message="$inspectionsError" />
@@ -330,7 +415,7 @@
             <section id="case-violations" tabindex="-1" class="card" aria-labelledby="violations-heading">
                 <div class="card-head">
                     <h2 id="violations-heading"><x-lucide-ticket aria-hidden="true" /> Traffic Violations</h2>
-                    @if (! $violationsError && $people->isNotEmpty() && $violationTypes->isNotEmpty())
+                   @if ($canInvestigate && ! $violationsError && $people->isNotEmpty() && $violationTypes->isNotEmpty())
                         <button type="button" class="btn btn-outline btn-sm" data-dialog-open="case-violation-dialog">Record Violation</button>
                     @endif
                 </div>
@@ -441,6 +526,8 @@
             </x-dialog>
         @endforeach
     @endunless
+
+    @if ($canInvestigate)
 
     <x-dialog id="log-dialog" title="Add A Finding To {{ $case->case_id }}" bag="log">
         <form method="POST" action="{{ route('police.cases.logs', $case->case_id) }}" class="grid gap-3 p-4" data-submitting="Adding..."
@@ -731,4 +818,7 @@
             </form>
         </x-dialog>
     @endforeach
+
+    @endif
+    
 </x-layouts.portal>

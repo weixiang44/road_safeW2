@@ -56,6 +56,7 @@ Route::middleware(['auth', 'role:police,senior_police'])->prefix('police')->name
         Route::post('/status', [PoliceCases::class, 'updateStatus'])->name('status');
         Route::post('/logs', [PoliceCases::class, 'addLog'])->name('logs');
         Route::post('/officers', [PoliceCases::class, 'addOfficer'])->middleware('role:senior_police')->name('officers');
+        Route::patch('/officers/{assignment}/lead', [PoliceCases::class, 'appointLead'])->middleware('role:senior_police')->name('officers.lead');
         Route::post('/referral', [PoliceCases::class, 'referToInspection'])->name('referral');
         Route::delete('/officers/{assignment}', [PoliceCases::class, 'removeOfficer'])->middleware('role:senior_police')->name('officers.remove');
         Route::post('/evidence', [PoliceCases::class, 'addEvidence'])->name('evidence');

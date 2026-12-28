@@ -32,6 +32,7 @@ class CaseController extends Controller
     public const INVESTIGATING = CaseProgress::INVESTIGATING;
     public const PENDING_EVIDENCE = 'CST0003';
     public const CLOSED = 'CST0004';
+    public const LEAD_STATUSES = [self::INVESTIGATING, self::PENDING_EVIDENCE];
 
     public const ROLES_IN_CASE = ['Lead Investigator', 'Assisting Officer'];
     public const DAMAGE = ['None', 'Minor', 'Moderate', 'Severe', 'Written off'];
@@ -80,6 +81,7 @@ class CaseController extends Controller
 
         $leads = $db->table('CASE_ASSIGNMENT')
             ->whereIn('case_id', $cases->pluck('case_id'))
+            ->whereIn('assignment_status', ['Active', 'Completed'])
             ->where('role_in_case', 'Lead Investigator')
             ->orderByDesc('assigned_date')
             ->get(['case_id', 'officer_id'])
@@ -244,13 +246,21 @@ class CaseController extends Controller
         ->filter());
 
     $assignedIds = $assignments->where('assignment_status', 'Active')->pluck('officer_id');
+    [$teamUsers] = Databases::attempt('users', fn ($users) => $users->table('USERS')
+        ->whereIn('user_id', $assignments->pluck('officer_id'))
+        ->get(['user_id', 'role_id', 'account_status'])
+        ->keyBy('user_id'), collect());
 
-    [$availableOfficers] = Databases::attempt('users', fn ($db) => $db->table('USERS')
-        ->where('role_id', User::ROLE_POLICE)
-        ->where('account_status', 'Active')
-        ->whereNotIn('user_id', $assignedIds)
-        ->orderBy('full_name')
-        ->pluck('full_name', 'user_id'), collect());
+    $availableOfficers = collect();
+    if (auth()->user()->isSeniorPolice() && $assignedIds->containsStrict(auth()->id())
+        && $case->case_status_id !== self::CLOSED) {
+        [$availableOfficers] = Databases::attempt('users', fn ($users) => $users->table('USERS')
+            ->where('role_id', User::ROLE_POLICE)
+            ->where('account_status', 'Active')
+            ->whereNotIn('user_id', $assignedIds)
+            ->orderBy('full_name')
+            ->pluck('full_name', 'user_id'), collect());
+    }
 
     $officerWorkloads = collect();
 
@@ -269,20 +279,32 @@ class CaseController extends Controller
     'statements', 'lookups', 'origin', 'originError', 'inspections',
     'inspectionsError', 'violations', 'violationsError', 'violationTypes',
     'names', 'availableOfficers', 'officerWorkloads', 'personNames',
-    'timeline', 'timelineError',
+    'timeline', 'timelineError','teamUsers',
     ));
 }
 
 public function updateStatus(Request $request, string $caseId): RedirectResponse
 {
-    $db = DB::connection('cases');
-    $case = $this->findCase($db, $caseId);
+        $case = $this->findCase($db, $caseId, allowReopen: true);
+
+    $allowed = [self::OPEN, self::INVESTIGATING, self::PENDING_EVIDENCE, self::CLOSED];
+    if (! $request->user()->isSeniorPolice()) {
+        $isLead = $db->table('CASE_ASSIGNMENT')
+            ->where('case_id', $caseId)
+            ->where('officer_id', $request->user()->user_id)
+            ->where('assignment_status', 'Active')
+            ->where('role_in_case', 'Lead Investigator')
+            ->exists();
+        abort_unless($isLead, 403);
+        $allowed = self::LEAD_STATUSES;
+    }
 
     $data = $request->validate([
-        'case_status_id' => ['required', Rule::exists('cases.CASE_STATUS_LOOKUP', 'case_status_id')],
-    ], [
-        'case_status_id.exists' => 'Choose a valid case status.',
+        'case_status_id' => ['required', 'string',
+            Rule::exists('cases.CASE_STATUS_LOOKUP', 'case_status_id')],
     ]);
+    $newStatusId = $data['case_status_id'];
+    abort_unless(in_array($newStatusId, $allowed, true), 403);
 
     $newStatusId = $data['case_status_id'];
 
@@ -421,7 +443,55 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
     return back()->with('success', $message);
 }
 
-    /** Adds one or more officers to help on the case. The officer who verified the report stays the lead. */
+     public function appointLead(Request $request, string $caseId, string $assignmentId): RedirectResponse
+    {
+        abort_unless($request->user()->isSeniorPolice(), 403);
+        $db = DB::connection('cases');
+
+        $previous = $db->transaction(function () use ($db, $caseId, $assignmentId) {
+            $this->findCase($db, $caseId, lock: true);
+
+            $active = $db->table('CASE_ASSIGNMENT')
+                ->where('case_id', $caseId)
+                ->where('assignment_status', 'Active');
+
+            $team = (clone $active)->lockForUpdate()->get();
+            $target = $team->firstWhere('case_assignment_id', $assignmentId);
+            abort_unless($target, 404);
+            abort_unless($target->role_in_case === 'Assisting Officer', 409);
+            abort_if($target->officer_id === auth()->id(), 403);
+
+            $eligible = User::whereKey($target->officer_id)
+                ->where('role_id', User::ROLE_POLICE)
+                ->where('account_status', 'Active')
+                ->exists();
+            abort_unless($eligible, 403, 'Choose an active traffic officer.');
+
+            $old = $team->where('role_in_case', 'Lead Investigator')
+                ->pluck('case_assignment_id')->implode(', ');
+
+            (clone $active)->where('role_in_case', 'Lead Investigator')
+                ->update(['role_in_case' => 'Assisting Officer']);
+
+            $changed = (clone $active)->where('case_assignment_id', $assignmentId)
+                ->where('role_in_case', 'Assisting Officer')
+                ->update(['role_in_case' => 'Lead Investigator']);
+
+            abort_unless($changed === 1, 409, 'The team changed. Reload the case.');
+
+            $db->table('ACCIDENT_CASE')->where('case_id', $caseId)
+                ->update(['updated_date' => now()]);
+
+            return $old ?: 'none';
+        }, 3);
+
+        Audit::log('Appoint Lead Investigator', 'Accident Case', $caseId,
+            "Previous assignment {$previous}, new assignment {$assignmentId}");
+
+        return back()->with('success', 'Lead investigator updated.');
+    }
+
+    /** Add assisting officers to an open case. */
    public function addOfficer(Request $request, string $caseId): RedirectResponse
 {
     $db = DB::connection('cases');
@@ -582,34 +652,25 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
 
     try {
         $removed = $db->transaction(function () use ($db, $caseId, $assignmentId) {
-            $case = $db->table('ACCIDENT_CASE')
-                ->where('case_id', $caseId)
-                ->lockForUpdate()
-                ->first(['case_id']);
-
-            abort_if(! $case, 404);
-            $this->requireOfficerOnCase($db, $caseId);
-
+            $this->findCase($db, $caseId, lock: true);
             $assignment = $db->table('CASE_ASSIGNMENT')
                 ->where('case_id', $caseId)
                 ->where('case_assignment_id', $assignmentId)
-                ->first(['assignment_status', 'officer_id']);
+                ->lockForUpdate()
+                ->first();
 
-            abort_if(! $assignment, 404);
+            abort_unless($assignment, 404);
 
             if ($assignment->assignment_status === 'Reassigned') {
                 return null;
             }
 
-            if ($assignment->assignment_status === 'Active') {
-                $activeCount = $db->table('CASE_ASSIGNMENT')
-                    ->where('case_id', $caseId)
-                    ->where('assignment_status', 'Active')
-                    ->count();
-
-                if ($activeCount <= 1) {
-                    return false;
-                }
+            if ($assignment->assignment_status !== 'Active'
+                || $assignment->role_in_case !== 'Assisting Officer'
+                || $assignment->officer_id === auth()->id()
+                || ! User::whereKey($assignment->officer_id)
+                    ->where('role_id', User::ROLE_POLICE)->exists()) {
+                return false;
             }
 
             $db->table('CASE_ASSIGNMENT')
@@ -642,7 +703,7 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
     if ($removed === false) {
         return back()->with(
             'error',
-            'A case needs at least one active officer. Add another officer before removing this one.'
+            'Only another assisting officer can be removed. Transfer the lead before removing a lead investigator.'
         );
     }
 
@@ -1042,11 +1103,35 @@ public function updateStatus(Request $request, string $caseId): RedirectResponse
     return Storage::disk('local')->response($item->file_path);
 }
 
-    private function findCase(ConnectionInterface $db, string $caseId): object
-    {
-        $case = $db->table('ACCIDENT_CASE')->where('case_id', $caseId)->first();
-        abort_if(! $case, 404, "Case {$caseId} does not exist.");
-        $this->requireOfficerOnCase($db, $caseId);
+    private function findCase(
+        ConnectionInterface $db,
+        string $caseId,
+        bool $allowReopen = false,
+        bool $lock = false
+    ): object {
+        $query = $db->table('ACCIDENT_CASE')->where('case_id', $caseId);
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $case = $query->first();
+        abort_unless($case, 404);
+
+        $closed = $case->case_status_id === self::CLOSED;
+        if ($closed) {
+            abort_unless($allowReopen && auth()->user()->isSeniorPolice(), 403);
+        }
+
+        $member = $db->table('CASE_ASSIGNMENT')
+            ->where('case_id', $caseId)
+            ->where('officer_id', auth()->id())
+            ->where('assignment_status', $closed ? 'Completed' : 'Active');
+
+        if ($lock) {
+            $member->lockForUpdate();
+        }
+
+        abort_unless($member->first(), 403, 'You are not assigned to this case.');
 
         return $case;
     }
