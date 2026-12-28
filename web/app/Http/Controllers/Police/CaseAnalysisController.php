@@ -116,7 +116,7 @@ class CaseAnalysisController extends Controller
             ->where('c.created_date', '<=', $now)
             ->groupBy('a.officer_id', 'a.case_id')
             ->select('a.officer_id', 'a.case_id')
-            ->selectRaw("MAX(CASE WHEN a.role_in_case = 'Lead Investigator' THEN 1 ELSE 0 END) AS leading")
+            ->selectRaw("MAX(CASE WHEN a.role_in_case = 'Lead Investigator' THEN 1 ELSE 0 END) AS is_lead")
             ->orderBy('a.officer_id')->get();
 
         $names = People::names($pairs->pluck('officer_id'));
@@ -127,7 +127,7 @@ class CaseAnalysisController extends Controller
             for ($i = 2; isset($work[$label]); $i++) {
                 $label = $name.' ('.$i.')';
             }
-            $leads = (int) $rows->sum('leading');
+            $leads = (int) $rows->sum('is_lead');
             $work[$label] = ['Lead' => $leads, 'Other' => $rows->count() - $leads];
         }
         uasort($work, fn ($a, $b) => array_sum($b) <=> array_sum($a));
