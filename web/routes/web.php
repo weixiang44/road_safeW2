@@ -8,6 +8,7 @@ use App\Http\Controllers\Inspector\InspectionController as Inspections;
 use App\Http\Controllers\It\BackupController;
 use App\Http\Controllers\It\SystemController;
 use App\Http\Controllers\Police\CaseController as PoliceCases;
+use App\Http\Controllers\Police\CaseAnalysisController;
 use App\Http\Controllers\Police\DashboardController as PoliceDashboard;
 use App\Http\Controllers\Police\PatrolController as PolicePatrols;
 use App\Http\Controllers\Police\ViolationController as PoliceViolations;
@@ -48,6 +49,11 @@ Route::middleware(['auth', 'role:police,senior_police'])->prefix('police')->name
     Route::post('/reports/{report}/verify', [PoliceReports::class, 'verify'])->middleware('role:senior_police')->name('reports.verify');
     Route::post('/reports/{report}/reject', [PoliceReports::class, 'reject'])->middleware('role:senior_police')->name('reports.reject');
     Route::get('/evidence/{evidence}', [PoliceReports::class, 'evidence'])->name('evidence');
+
+    Route::middleware('role:senior_police')->group(function () {
+    Route::get('/case-analysis', [CaseAnalysisController::class, 'index'])->name('analysis.index');
+    Route::get('/case-analysis/excel', [CaseAnalysisController::class, 'excel'])->name('analysis.excel');
+    });
 
     // Accident case management (DFD 3.0)
     Route::get('/cases', [PoliceCases::class, 'index'])->name('cases.index');

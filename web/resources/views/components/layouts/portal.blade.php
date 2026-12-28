@@ -9,6 +9,8 @@
             ['Dashboard', 'police.dashboard', 'layout-dashboard', 'police.dashboard|police.map'],
             ['Accident reports', 'police.reports.index', 'file-warning', 'police.reports.*'],
             ['Cases', 'police.cases.index', 'folder-open', 'police.cases.*'],
+            ...($user->isSeniorPolice() ? [
+            ['Case analysis', 'police.analysis.index', 'chart-column', 'police.analysis.*'],] : []),
             ['Enforcement', 'police.patrols.index', 'calendar-clock', 'police.patrols.*'],
             ['Violations', 'police.violations.index', 'ticket', 'police.violations.*'],
         ],
