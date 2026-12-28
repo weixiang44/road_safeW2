@@ -12,7 +12,7 @@
         <section aria-labelledby="list-heading">
             <div class="mb-2 flex items-center justify-between gap-2">
                 <h2 id="list-heading" class="text-[15px] font-semibold">Predicted risk, next 30 days</h2>
-                @if (auth()->user()->roleKey() === 'police')
+                @if (auth()->user()->isPolice())
                     <a href="{{ route('police.patrols.create') }}" class="btn btn-outline btn-sm"><x-lucide-calendar-plus aria-hidden="true" />Plan an activity</a>
                 @else
                     <a href="{{ route('inspector.inspections.create') }}" class="btn btn-outline btn-sm"><x-lucide-calendar-plus aria-hidden="true" />Schedule an inspection</a>

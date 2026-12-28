@@ -70,7 +70,7 @@
                 <div class="card-head"><h2>Hazards reported over time (line chart)</h2></div>
                 <div class="flex flex-wrap gap-2 px-3 py-2">
                     @foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $key => $text)
-                        <a href="{{ route('inspector.report', ['period' => $key]) }}" class="btn btn-sm {{ $period === $key ? 'btn-primary' : 'btn-outline' }}">{{ $text }}</a>
+                        <a href="{{ route(request()->route()->getName(), ['period' => $key]) }}" class="btn btn-sm {{ $period === $key ? 'btn-primary' : 'btn-outline' }}">{{ $text }}</a>
                     @endforeach
                 </div>
                 @if ($count === 0)
@@ -91,12 +91,14 @@
             
             <section class="card">
                 <div class="card-head"><h2>Saved reports</h2></div>
+                @if (request()->routeIs('inspector.*'))
                 <form method="POST" action="{{ route('inspector.report.save') }}" class="flex flex-wrap gap-2 px-3 py-2">
                     @csrf
                     <input type="hidden" name="period" value="{{ $period }}">
                     <input type="text" name="title" class="input" placeholder="Report title" aria-label="Report title" maxlength="100" required>
                     <button type="submit" class="btn btn-primary btn-sm">Save report</button>
                 </form>
+                @endif
 
                 @forelse ($saved as $report)
                     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-rs-line px-3 py-2 text-sm">
@@ -109,11 +111,13 @@
                                 @endforeach
                             </div>
                         </div>
+                        @if (request()->routeIs('inspector.*'))
                         <form method="POST" action="{{ route('inspector.report.delete', data_get($report, 'report_id')) }}" onsubmit="return confirm('Delete this report?')">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="btn btn-outline btn-sm">Delete</button>
                         </form>
+                        @endif
                     </div>
                 @empty
                     <p class="border-t border-rs-line px-3 py-2 text-sm text-rs-muted">No saved reports yet.</p>
