@@ -55,9 +55,9 @@ Route::middleware(['auth', 'role:police,senior_police'])->prefix('police')->name
         Route::get('/', [PoliceCases::class, 'show'])->name('show');
         Route::post('/status', [PoliceCases::class, 'updateStatus'])->name('status');
         Route::post('/logs', [PoliceCases::class, 'addLog'])->name('logs');
-        Route::post('/officers', [PoliceCases::class, 'addOfficer'])->name('officers');
+        Route::post('/officers', [PoliceCases::class, 'addOfficer'])->middleware('role:senior_police')->name('officers');
         Route::post('/referral', [PoliceCases::class, 'referToInspection'])->name('referral');
-        Route::delete('/officers/{assignment}', [PoliceCases::class, 'removeOfficer'])->name('officers.remove');
+        Route::delete('/officers/{assignment}', [PoliceCases::class, 'removeOfficer'])->middleware('role:senior_police')->name('officers.remove');
         Route::post('/evidence', [PoliceCases::class, 'addEvidence'])->name('evidence');
         Route::post('/vehicles', [PoliceCases::class, 'addVehicle'])->name('vehicles');
         Route::post('/people', [PoliceCases::class, 'addPerson'])->name('people');
@@ -107,18 +107,7 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
     Route::patch('/repairs/{action}', [Inspections::class, 'updateAction'])->name('actions.update');
 
     
-    Route::get('/audit', function (\App\Services\HubApiService $hub) {
-        try {
-            $rows = $hub->query('pg2', 'inspector_audit_log')['rows'] ?? [];
-            $error = null;
-        } catch (\Throwable $e) {
-            report($e);
-            $rows = [];
-            $error = 'Audit log could not be loaded.';
-        }
-
-        return view('inspector.audit', compact('rows', 'error'));
-    })->name('audit');
+    
     
         Route::get('/report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
         $period = $request->query('period');
@@ -154,6 +143,7 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
             return back()->with('error', 'Report could not be saved.');
         }
 
+        \App\Support\Audit::log('Save inspection report', 'Road Inspection', null, $data['title']);
         return back()->with('success', 'Report saved.');
     })->name('report.save');
 
@@ -165,6 +155,7 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
             return back()->with('error', 'Report could not be deleted.');
         }
 
+        \App\Support\Audit::log('Delete inspection report', 'Road Inspection', $report);
         return back()->with('success', 'Report deleted.');
     })->whereNumber('report')->name('report.delete');
 });
@@ -173,6 +164,27 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
 // IT officer (DFD 1.0): audit trail and database maintenance
 Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(function () {
     Route::get('/', [SystemController::class, 'audit'])->name('audit');
+    
+    Route::get('/inspection-report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
+        $period = $request->query('period');
+        if (! in_array($period, ['day', 'week', 'month', 'year'], true)) {
+            $period = 'month';
+        }
+
+        try {
+            $summary = $hub->query('pg2', 'report_summary')['rows'] ?? [];
+            $trend = array_reverse($hub->query('pg2', 'inspector_report_trend', ['period' => $period])['rows'] ?? []);
+            $saved = $hub->query('pg2', 'inspector_saved_reports')['rows'] ?? [];
+            $severity = $hub->query('pg2', 'inspector_severity_summary')['rows'] ?? [];
+            $error = null;
+        } catch (\Throwable $e) {
+            report($e);
+            $summary = $trend = $saved = $severity = [];
+            $error = 'Report could not be loaded.';
+        }
+
+        return view('inspector.report', compact('period', 'summary', 'trend', 'saved', 'severity', 'error'));
+    })->name('report');
     Route::put('/users/{userId}', [UserManagementController::class, 'update'])
     ->name('users.update');
     Route::post('/users/{userId}/toggle-status', [UserManagementController::class, 'toggleStatus'])

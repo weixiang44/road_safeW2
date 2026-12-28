@@ -100,7 +100,7 @@ class PatrolController extends Controller
             ->get([DB::raw('l.location_description as label'), DB::raw('AVG(r.latitude) as lat'), DB::raw('AVG(r.longitude) as lng'), DB::raw('COUNT(*) as accidents')]), collect());
 
         [$officers, $officersError] = Databases::attempt('users', fn ($db) => $db->table('USERS')
-            ->where('role_id', User::ROLE_POLICE)->where('account_status', 'Active')
+            ->whereIn('role_id', User::POLICE_ROLES)->where('account_status', 'Active')
             ->orderBy('full_name')->pluck('full_name', 'user_id'), collect());
 
         return view('police.patrols.create', [
@@ -144,7 +144,7 @@ class PatrolController extends Controller
         try {
             $valid = DB::connection('users')->table('USERS')
                 ->whereIn('user_id', $crew)
-                ->where('role_id', User::ROLE_POLICE)
+                ->whereIn('role_id', User::POLICE_ROLES)
                 ->where('account_status', 'Active')
                 ->count();
 
@@ -215,7 +215,7 @@ class PatrolController extends Controller
 
         $names = People::names($crew->pluck('traffic_police_id')->push($activity->assigned_by_traffic_police_id));
         [$available] = Databases::attempt('users', fn ($u) => $u->table('USERS')
-            ->where('role_id', User::ROLE_POLICE)->where('account_status', 'Active')
+            ->whereIn('role_id', User::POLICE_ROLES)->where('account_status', 'Active')
             ->whereNotIn('user_id', $crew->pluck('traffic_police_id'))
             ->orderBy('full_name')->pluck('full_name', 'user_id'), collect());
 
@@ -301,7 +301,7 @@ class PatrolController extends Controller
     try {
         $officer = DB::connection('users')->table('USERS')
             ->where('user_id', $data['traffic_police_id'])
-            ->where('role_id', User::ROLE_POLICE)
+            ->whereIn('role_id', User::POLICE_ROLES)
             ->where('account_status', 'Active')
             ->first(['full_name']);
 

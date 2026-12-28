@@ -108,7 +108,7 @@
                                 <td class="whitespace-nowrap tabular-nums">{{ $date($a->assigned_date) }}</td>
                                 <td>{{ $a->assignment_status }}</td>
                                 <td class="text-right">
-                                    @if ($a->assignment_status === 'Active' && $a->officer_id !== auth()->id())
+                                    @if (auth()->user()->isSeniorPolice() && !$closed && $a->assignment_status === 'Active' && $a->officer_id !== auth()->user()->id)
                                         <form method="POST" action="{{ route('police.cases.officers.remove', [$case->case_id, $a->case_assignment_id]) }}"
                                               data-confirm="Remove {{ $person($a->officer_id) }} from this case?">
                                             @csrf @method('DELETE')
@@ -121,7 +121,7 @@
                         </tbody>
                     </table>
                 </div>
-                @if ($availableOfficers->isNotEmpty())
+                @if (auth()->user()->isSeniorPolice() && !$closed && $availableOfficers->isNotEmpty())
                     {{-- One officer at a time: a plain dropdown works with a keyboard and on phones. --}}
                     <form method="POST" action="{{ route('police.cases.officers', $case->case_id) }}" class="flex flex-wrap items-end gap-2 border-t border-rs-line px-3 py-2"
                           data-submitting="Adding..." data-confirm="Add this officer to the case?">

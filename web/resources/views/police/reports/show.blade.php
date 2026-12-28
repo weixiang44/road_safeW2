@@ -35,7 +35,7 @@
         </div>
 
         <div class="grid content-start gap-3">
-            @if ($report->status === 'Pending')
+            @if ($report->status === 'Pending' && auth()->user()->isSeniorPolice()))
                 <section class="card p-3" aria-labelledby="decision-heading">
                     <h2 id="decision-heading" class="font-semibold">Your decision</h2>
                     <p class="mt-1 text-sm text-rs-muted">Verifying opens a case and assigns it to you.
@@ -45,6 +45,13 @@
                         <button type="button" class="btn btn-outline" data-dialog-open="reject-dialog"><x-lucide-x aria-hidden="true" />Reject</button>
                     </div>
                 </section>
+                @elseif ($report->status === 'Pending')
+                <section class="card p-3" aria-labelledby="pending-heading">
+                    <h2 id="pending-heading" class="font-semibold">Verification Status</h2>
+                    <p class="mt-1 text-sm text-rs-muted">This report is awaiting verification by a Senior Traffic Officer.
+                    </p>  
+                </section>
+
             @else
                 <section class="card p-3" aria-labelledby="outcome-heading">
                     <h2 id="outcome-heading" class="font-semibold">Outcome</h2>
@@ -93,7 +100,8 @@
         </div>
     </div>
 
-    @if ($report->status === 'Pending')
+    @if ($report->status === 'Pending' && auth()->user()->isSeniorPolice())
+        {{-- Dialogs for verifying or rejecting the report. --}}
         <dialog id="verify-dialog" aria-labelledby="verify-title" class="m-auto w-[min(32rem,calc(100%-2rem))] rounded-[14px] p-0 backdrop:bg-rs-ink/60">
             <form method="POST" action="{{ route('police.reports.verify', $report->report_id) }}" class="grid gap-3 p-4" data-submitting="Opening case...">
                 @csrf

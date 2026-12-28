@@ -116,7 +116,7 @@ public function index(Request $request, HubApiService $hub): View
 abort_if(! $report, 404, "Report {$reportId} does not exist.");
 
         [$evidence, $evidenceError] = Databases::attempt('cases', fn ($db) => $db->table('CASE_EVIDENCE')
-            ->where('report_id', $reportId)->orderBy('upload_date')->get(), collect());
+            ->where('report_id', $reportId)->where('evidence_stage', 'Report')->orderBy('upload_date')->get(), collect());
 
         [$case, $caseError] = $report->case_id
             ? Databases::attempt('cases', fn ($db) => $db->table('ACCIDENT_CASE as c')
@@ -301,11 +301,41 @@ private function prepareVerifiedCase(
     }
 
     /** Evidence files are kept outside the public folder; only signed-in police can open them. */
-    public function evidence(string $evidenceId): StreamedResponse
-    {
-        $item = DB::connection('cases')->table('CASE_EVIDENCE')->where('evidence_id', $evidenceId)->first();
-        abort_if(! $item || ! Storage::disk('local')->exists($item->file_path), 404, 'This evidence file is not on this server.');
+   public function evidence(string $evidenceId): StreamedResponse
+{
+    $db = DB::connection('cases');
 
-        return Storage::disk('local')->response($item->file_path);
+    $item = $db->table('CASE_EVIDENCE')
+        ->where('evidence_id', $evidenceId)
+        ->first();
+
+    abort_unless($item, 404);
+
+    // Investigation and closure evidence require case access.
+    if ($item->evidence_stage !== 'Report') {
+
+        $assigned = $db->table('CASE_ASSIGNMENT')
+            ->where('case_id', $item->case_id)
+            ->where('officer_id', auth()->id())
+            ->whereIn('assignment_status', [
+                'Active',
+                'Completed',
+            ])
+            ->exists();
+
+        abort_unless(
+            $assigned,
+            403,
+            'You are not assigned to this case.'
+        );
     }
+
+    abort_unless(
+        Storage::disk('local')->exists($item->file_path),
+        404,
+        'This evidence file is not on this server.'
+    );
+
+    return Storage::disk('local')->response($item->file_path);
+}
 }

@@ -4,7 +4,14 @@
     @php
         $highRisk = $map['zonesError'] ? null : $map['zones']->whereIn('risk_level', ['High', 'Critical'])->count();
         $tiles = [
-            ['Reports to verify', 'inbox', 'text-rs-amber-ink', $reportsError ? null : $reports['pending'], route('police.reports.index')],
+                    [auth()->user()->isSeniorPolice()
+                        ? 'Reports to verify'
+                        : 'Pending reports',
+                        'inbox',
+                        'text-rs-amber-ink',
+                        $reportsError ? null : $reports['pending'],
+                        route('police.reports.index')
+                    ],
             ['My open cases', 'folder-open', 'text-rs-blue', $casesError ? null : $cases['open'], route('police.cases.index')],
             ['Enforcement, next 14 days', 'calendar-clock', 'text-rs-green', $patrolsError ? null : $patrolCount, route('police.patrols.index')],
             ['High-risk zones', 'triangle-alert', 'text-rs-red', $highRisk, route('police.map')],
@@ -30,16 +37,31 @@
         @include('hotspots._staff-map', ['height' => 'h-[360px] xl:h-[calc(100dvh-16.5rem)] xl:min-h-[340px]', 'fullRoute' => 'police.map'])
 
         <div class="grid content-start gap-3">
-            <section class="card" aria-labelledby="types-heading">
-                <div class="card-head"><h2 id="types-heading">Accidents by type</h2><span class="source-tag">Verified, last 12 months</span></div>
-                @if ($reportsError)
-                    <x-db-error :message="$reportsError" />
-                @elseif ($reports['byType']->isEmpty())
-                    <p class="p-3 text-sm text-rs-muted">No verified accidents in the last 12 months.</p>
-                @else
-                    <x-bar-chart :rows="$reports['byType']->all()" class="px-3 py-2" />
-                @endif
-            </section>
+            @if (auth()->user()->isSeniorPolice())
+                <section class="card" aria-labelledby="types-heading">
+                    <div class="card-head">
+                        <h2 id="types-heading">Accidents by type</h2>
+
+                         <span class="source-tag">
+                            Verified, last 12 months
+                         </span>
+                        </div>
+
+            @if ($reportsError)
+                <x-db-error :message="$reportsError" />
+
+            @elseif ($reports['byType']->isEmpty())
+                <p class="p-3 text-sm text-rs-muted">
+                    No verified accidents in the last 12 months.
+                </p>
+            @else
+                <x-bar-chart
+                    :rows="$reports['byType']->all()"
+                    class="px-3 py-2"
+                  />
+             @endif
+         </section>
+    @endif
 
             <section class="card" aria-labelledby="patrol-heading">
                 <div class="card-head"><h2 id="patrol-heading">Enforcement, next 14 days</h2><a href="{{ route('police.patrols.index') }}" class="text-sm font-semibold text-rs-blue underline">All</a></div>

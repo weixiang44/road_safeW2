@@ -24,7 +24,7 @@ class HubApiService
     public function enforcementAction(Request $request, string $name, array $params): array
     {
         $user = $request->user();
-        abort_unless($user && $user->roleKey() === 'police' && $user->account_status === 'Active', 403);
+        abort_unless($user && $user->isPolice() && $user->account_status === 'Active', 403);
         $actor = (string) $user->user_id;
         abort_unless(trim($actor) !== '' && strlen($actor) <= 20, 403);
 
