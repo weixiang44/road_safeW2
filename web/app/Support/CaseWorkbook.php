@@ -8,28 +8,28 @@ final class CaseWorkbook
     public static function make(array $d): string
     {
         $rows = [
-            ['RoadSafe Melaka', 'Case analysis'], ['Generated', $d['now']->format('Y-m-d H:i T')],
-            ['Prepared by', $d['author']], ['Reporting period', $d['period']],
-            ['Cases opened', $d['opened']], ['Cases closed', $d['closed']],
-            ['Mean time to close (days)', $d['average'] ?? 'No closures'],
-            ['Date issues', $d['invalid']], [], ['Month', 'Opened', 'Closed'],
+            ['RoadSafe Melaka', 'Case Analysis'], ['Generated', $d['now']->format('Y-m-d H:i T')],
+            ['Prepared by', $d['author']], ['Reporting Period', $d['period']],
+            ['Cases Opened', $d['opened']], ['Cases Closed', $d['closed']],
+            ['Mean Time To Close (Days)', $d['average'] ?? 'No closures'],
+            ['Date Issues', $d['invalid']], [], ['Month', 'Opened', 'Closed'],
         ];
         foreach ($d['trend'] as $month => $v) {
             $rows[] = [$month, $v['Opened'], $v['Closed']];
         }
-        foreach (['resolution' => 'Time to close in period', 'status' => 'Current status',
-            'age' => 'Age of active cases today'] as $key => $title) {
+        foreach (['resolution' => 'Time To Close In Period', 'status' => 'Current Status',
+            'age' => 'Age of Active Cases Today'] as $key => $title) {
             $rows[] = [];
             $rows[] = [$title, 'Cases'];
             foreach ($d[$key] as $name => $value) {
                 $rows[] = [$name, $value];
             }
         }
-        $rows[] = ['Active today', $d['active']];
+        $rows[] = ['Active Today', $d['active']];
         $rows[] = ['Open at least '.$d['days'].' days', $d['review']];
-        $rows[] = ['No active assignment', $d['unassigned']];
+        $rows[] = ['No Active Assignment', $d['unassigned']];
         $rows[] = [];
-        $rows[] = ['Officer today', 'Lead', 'Other', 'Total'];
+        $rows[] = ['Officer Today', 'Lead', 'Other', 'Total'];
         foreach ($d['work'] as $name => $v) {
             $rows[] = [(string) $name, $v['Lead'], $v['Other'], array_sum($v)];
         }
@@ -59,7 +59,7 @@ final class CaseWorkbook
                 .'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>';
             $zip['_rels/.rels'] = $rels.'<Relationship Id="rId1" Type="'.$rel.'/officeDocument" Target="xl/workbook.xml"/></Relationships>';
             $zip['xl/workbook.xml'] = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="'.$rel.'">'
-                .'<sheets><sheet name="Case analysis" sheetId="1" r:id="rId1"/></sheets></workbook>';
+                .'<sheets><sheet name="Case Analysis" sheetId="1" r:id="rId1"/></sheets></workbook>';
             $zip['xl/_rels/workbook.xml.rels'] = $rels.'<Relationship Id="rId1" Type="'.$rel.'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>';
             $zip['xl/worksheets/sheet1.xml'] = $xml.'</sheetData></worksheet>';
             unset($zip);

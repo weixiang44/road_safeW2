@@ -1,4 +1,4 @@
-<x-layouts.portal title="Case analysis" heading="Case analysis" subheading="Melaka · Accident case management">
+<x-layouts.portal title="Case Analysis" heading="Case Analysis" subheading="Melaka · Accident Case Management">
     <x-slot:actions>
         <a class="btn btn-outline" href="{{ route('police.analysis.excel', compact('month', 'days')) }}">Download Excel</a>
         <button class="btn btn-primary" type="button" onclick="window.print()">Print / Save PDF</button>
@@ -44,12 +44,12 @@
     <div class="grid gap-3">
         <form method="GET" action="{{ route('police.analysis.index') }}" class="report-tools card flex flex-wrap items-end gap-3 p-3">
             <div class="field">
-                <label for="month">Six months ending</label>
+                <label for="month">Six Months Ending</label>
                 <input class="input" id="month" type="month" name="month" required
                        value="{{ $month }}" max="{{ $now->format('Y-m') }}">
             </div>
             <div class="field">
-                <label for="days">Review open cases after</label>
+                <label for="days">Review Open Cases After</label>
                 <select class="input" id="days" name="days">
                     @foreach ([14,30,60,90] as $n)
                         <option value="{{ $n }}" @selected($days === $n)>{{ $n }} days</option>
@@ -60,14 +60,14 @@
             <a href="{{ route('police.analysis.index') }}" class="btn btn-outline">Reset</a>
             @if ($errors->any()) <p class="field-error">{{ $errors->first() }}</p> @endif
         </form>
-        <p class="report-note">Prepared by {{ $author }} · {{ $now->format('j M Y, H:i T') }}</p>
+        <p class="report-note">Prepared By {{ $author }} · {{ $now->format('j M Y, H:i T') }}</p>
         @if ($invalid)
             <p role="alert">{{ $invalid }} cases have date issues. Invalid dates are excluded from time calculations.</p>
         @endif
 
-        <h2 class="report-title">Case activity · {{ $period }}</h2>
+        <h2 class="report-title">Case Activity · {{ $period }}</h2>
         <div class="report-kpis">
-            @foreach (['Opened' => $opened, 'Closed' => $closed, 'Avg. days to close' => $average ?? '—'] as $label => $value)
+            @foreach (['Opened' => $opened, 'Closed' => $closed, 'Average Days to Close' => $average ?? '—'] as $label => $value)
                 <div class="card report-box">
                     <span class="report-note">{{ $label }}</span><strong>{{ $value }}</strong>
                 </div>
@@ -75,7 +75,7 @@
         </div>
         <div class="report-pair">
             <section class="card report-box">
-                <h3>Monthly activity</h3>
+                <h3>Monthly Activity</h3>
                 <div class="flex gap-4 text-xs">
                     <span><span class="inline-block size-2 bg-rs-navy"></span> Opened</span>
                     <span><span class="inline-block size-2 bg-rs-amber"></span> Closed</span>
@@ -98,7 +98,7 @@
                 </div>
             </section>
             <section class="card report-box">
-                <h3>Time to close</h3>
+                <h3>Time to Close</h3>
                 @if ($closed)
                     <x-bar-chart :rows="$resolution" />
                 @else
@@ -108,20 +108,20 @@
         </div>
         <p class="report-note">Openings use creation dates. Closures use the latest recorded closure of cases still closed. Reopening a case can change earlier counts.</p>
 
-        <h2 class="report-title">Current caseload · {{ $now->format('j M Y') }}</h2>
+        <h2 class="report-title">Current Caseload · {{ $now->format('j M Y') }}</h2>
         <p class="report-note">All {{ $active }} active cases, regardless of the selected period. <strong>{{ $review }} have been open for at least {{ $days }} days.</strong> {{ $unassigned }} have no active assignment.</p>
         <div class="report-pair">
             <section class="card report-box">
-                <h3>All cases by current status</h3>
+                <h3>All Cases By Current Status</h3>
                 <x-bar-chart :rows="$status" />
             </section>
             <section class="card report-box">
-                <h3>Age of active cases</h3>
+                <h3>Age of Active Cases</h3>
                 <x-bar-chart :rows="$age" />
             </section>
         </div>
         <section class="card report-box">
-            <h3>Active assignments by officer</h3>
+            <h3>Active Assignments By Officer</h3>
             <p class="report-note">Each case counts once per assigned officer. <span class="inline-block size-2 bg-rs-navy"></span> Lead · <span class="inline-block size-2 bg-rs-amber"></span> Other (supervisors and assistants)</p>
             @if ($work)
                 @php($maxLoad = max(1, ...array_values(array_map('array_sum', $work))))
