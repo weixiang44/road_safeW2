@@ -100,6 +100,7 @@ if ($user->must_change_password) {
         $path = '/'.ltrim((string) parse_url($url, PHP_URL_PATH), '/');
         $areas = [
             'police' => ['/police'],
+            'senior_police' => ['/police'],
             'inspector' => ['/inspector'],
             'it' => ['/it'],
             'public' => ['/reports', '/my-reports'],

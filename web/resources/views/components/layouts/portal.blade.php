@@ -4,7 +4,7 @@
     $user = auth()->user();
     // Only pages that exist are listed. Each role sees its own menu inside the same frame.
     $menu = match ($user->roleKey()) {
-        'police' => [
+        'police', 'senior_police' => [
             // The hotspot map lives on the dashboard; its full-size page counts as part of it.
             ['Dashboard', 'police.dashboard', 'layout-dashboard', 'police.dashboard|police.map'],
             ['Accident reports', 'police.reports.index', 'file-warning', 'police.reports.*'],

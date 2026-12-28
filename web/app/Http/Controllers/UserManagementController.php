@@ -79,7 +79,7 @@ public function show(string $userId)
             'email' => ['sometimes', 'required', 'email', 'max:150'],
             'phone_number' => ['sometimes', 'nullable', 'string', 'max:20'],
             'account_status' => ['sometimes', 'required', 'in:Active,Pending,Suspended'],
-            'role_id' => ['sometimes', 'required', 'string', 'max:20'],
+            'role_id' => ['sometimes', 'required', 'exists:users.ROLE,role_id'],
         ]);
 
         if (empty($data)) {

@@ -180,14 +180,16 @@
                     class="input" value="{{ $user->phone_number }}">
             </div>
 
-            <div class="field">
-                <label>Account Role</label>
-                <select name="role_id" class="input" required>
-                    <option value="ROL0001" @selected($user->role_id === 'ROL0001')>Public</option>
-                    <option value="ROL0002" @selected($user->role_id === 'ROL0002')>Traffic Police</option>
-                    <option value="ROL0003" @selected($user->role_id === 'ROL0003')>Road Inspector</option>
-                    <option value="ROL0004" @selected($user->role_id === 'ROL0004')>IT Officer</option>
-                </select>
+           <div class="field">
+                 <label>Account Role</label>
+                 <select name="role_id" class="input" required>
+                    @foreach (\App\Models\User::ROLE_LABELS as $id => $label)
+                         <option value="{{ $id }}"
+                              @selected($user->role_id === $id)>
+                             {{ $label }}
+                     </option>
+                 @endforeach
+             </select>
             </div>
 
             <div class="sm:col-span-2 flex gap-2">

@@ -122,10 +122,13 @@ function formatPhone(input) {
                 <label for="role_id">Account role</label>
                 <select id="role_id" name="role_id" class="input" required>
                     <option value="">Select role</option>
-                    <option value="ROL0002">Traffic Police</option>
-                    <option value="ROL0003">Road Inspector</option>
-                    <option value="ROL0004">IT Officer</option>
-                    <option value="ROL0001">Public</option>
+
+                    @foreach (\App\Models\User::ROLE_LABELS as $id => $label)
+                        <option value="{{ $id}}"
+                            @selected(old('role_id') === $id)>
+                            {{ $label }}
+                        </option>
+                    @endforeach
                 </select>
             </div>
 

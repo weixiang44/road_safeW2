@@ -40,13 +40,13 @@ Route::middleware(['auth', 'role:public'])->group(function () {
 });
 
 // Traffic police: verify reports and open cases (DFD 2.0 to 3.0)
-Route::middleware(['auth', 'role:police'])->prefix('police')->name('police.')->group(function () {
+Route::middleware(['auth', 'role:police,senior_police'])->prefix('police')->name('police.')->group(function () {
     Route::get('/', PoliceDashboard::class)->name('dashboard');
     Route::get('/map', [HotspotController::class, 'portal'])->name('map');
     Route::get('/reports', [PoliceReports::class, 'index'])->name('reports.index');
     Route::get('/reports/{report}', [PoliceReports::class, 'show'])->name('reports.show');
-    Route::post('/reports/{report}/verify', [PoliceReports::class, 'verify'])->name('reports.verify');
-    Route::post('/reports/{report}/reject', [PoliceReports::class, 'reject'])->name('reports.reject');
+    Route::post('/reports/{report}/verify', [PoliceReports::class, 'verify'])->middleware('role:senior_police')->name('reports.verify');
+    Route::post('/reports/{report}/reject', [PoliceReports::class, 'reject'])->middleware('role:senior_police')->name('reports.reject');
     Route::get('/evidence/{evidence}', [PoliceReports::class, 'evidence'])->name('evidence');
 
     // Accident case management (DFD 3.0)

@@ -13,11 +13,17 @@ class User extends Authenticatable
     public const ROLE_POLICE = 'ROL0002';
     public const ROLE_INSPECTOR = 'ROL0003';
     public const ROLE_IT = 'ROL0004';
+    public const ROLE_SENIOR_POLICE = 'ROL0005';
 
+    public const POLICE_ROLES = [
+        self::ROLE_POLICE,
+        self::ROLE_SENIOR_POLICE,
+    ];
     /** Short names used in routes and the role middleware. */
     public const ROLE_KEYS = [
         self::ROLE_PUBLIC => 'public',
         self::ROLE_POLICE => 'police',
+        self::ROLE_SENIOR_POLICE => 'senior_police',
         self::ROLE_INSPECTOR => 'inspector',
         self::ROLE_IT => 'it',
     ];
@@ -25,6 +31,7 @@ class User extends Authenticatable
     public const ROLE_LABELS = [
         self::ROLE_PUBLIC => 'Public',
         self::ROLE_POLICE => 'Traffic Police',
+        self::ROLE_SENIOR_POLICE => 'Senior Traffic Police',
         self::ROLE_INSPECTOR => 'Road Inspector',
         self::ROLE_IT => 'IT Officer',
     ];
@@ -51,6 +58,17 @@ class User extends Authenticatable
     ];
 }
 
+    public function isSeniorPolice(): bool
+    {
+        return $this->role_id === self::ROLE_SENIOR_POLICE;
+    }
+
+    public function isPolice(): bool
+    {
+        return in_array($this->role_id, 
+                        self::POLICE_ROLES);
+    }
+
     public function roleKey(): string
     {
         return self::ROLE_KEYS[$this->role_id] ?? 'public';
@@ -72,7 +90,7 @@ class User extends Authenticatable
     public function homeRoute(): string
     {
         return match ($this->roleKey()) {
-            'police' => 'police.dashboard',
+            'police','senior_police' => 'police.dashboard',
             'inspector' => 'inspector.dashboard',
             'it' => 'it.audit',
             default => 'reports.dashboard',
