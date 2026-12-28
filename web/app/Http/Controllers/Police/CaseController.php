@@ -285,8 +285,8 @@ class CaseController extends Controller
 
 public function updateStatus(Request $request, string $caseId): RedirectResponse
 {
-        $case = $this->findCase($db, $caseId, allowReopen: true);
-
+    $db = DB::connection('cases');    
+    $case = $this->findCase($db, $caseId, allowReopen: true);
     $allowed = [self::OPEN, self::INVESTIGATING, self::PENDING_EVIDENCE, self::CLOSED];
     if (! $request->user()->isSeniorPolice()) {
         $isLead = $db->table('CASE_ASSIGNMENT')
