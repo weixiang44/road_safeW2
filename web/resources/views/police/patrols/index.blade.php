@@ -34,19 +34,24 @@
             <div class="table-wrap border-t border-rs-line">
                 <table class="data-table">
                     <caption class="sr-only">{{ $patrols->total() }} activities</caption>
-                    <thead><tr><th scope="col">Activity</th><th scope="col">Type</th><th scope="col">When</th><th scope="col">Planned by</th><th scope="col">Violations</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+                    <thead><tr><th scope="col">Road</th><th scope="col">Planned by</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
                     <tbody>
                     @foreach ($patrols as $p)
                         @php($start = Carbon::parse($p->start_time))
                         <tr>
-                            <td><span class="id">{{ $p->activity_id }}</span>
-                                <span class="block min-w-48 font-semibold">{{ $p->activity_name }}</span></td>
+                            <td class="min-w-48">
+                                <span class="block font-semibold">{{ Str::after($p->activity_name, $p->activity_type.', ') }}</span>
+                                <span class="mt-1 flex items-center gap-1 text-xs text-rs-muted">
+                                    <x-lucide-calendar class="size-4" aria-hidden="true" />{{ $start->format('j M Y') }}
+                                </span>
+                                <span class="mt-1 flex items-center gap-1 text-xs text-rs-muted">
+                                    <x-lucide-clock class="size-4" aria-hidden="true" />{{ $start->format('g:i a') }} – {{ Carbon::parse($p->end_time)->format('g:i a') }}
+                                </span>
+                            </td>
+                            <td class="min-w-36">{{ $planners[$p->assigned_by_traffic_police_id] ?? 'Unknown officer' }}</td>
                             <td class="whitespace-nowrap">{{ $p->activity_type }}</td>
-                            <td class="whitespace-nowrap">{{ $start->format('D j M Y') }}<span class="block text-xs text-rs-muted">{{ $start->format('g:i a') }} to {{ Carbon::parse($p->end_time)->format('g:i a') }}</span></td>
-                            <td class="min-w-36">{{ $planners[$p->assigned_by_traffic_police_id] ?? $p->assigned_by_traffic_police_id }}</td>
-                            <td class="tabular-nums">{{ $p->violations }}</td>
                             <td><x-status-badge :status="$p->status" /></td>
-                            <td class="text-right"><x-open-button :href="route('police.patrols.show', $p->activity_id)" :label="$p->activity_id" /></td>
+                            <td class="text-right"><x-open-button :href="route('police.patrols.show', $p->activity_id)" :label="$p->activity_name" /></td>
                         </tr>
                     @endforeach
                     </tbody>

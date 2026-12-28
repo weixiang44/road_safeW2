@@ -150,7 +150,7 @@ class PatrolController extends Controller
 
             if ($valid !== count($crew)) {
                 return back()->withInput()->withErrors([
-                    'crew' => 'Every crew member must be an active traffic police officer.',
+                    'crew' => 'Every team member must be an active traffic police officer.',
                 ]);
             }
 
@@ -183,7 +183,7 @@ class PatrolController extends Controller
         }
 
         return redirect()->route('police.patrols.show', $activityId)
-            ->with('success', "{$activityId} planned. The crew can see it on their dashboard.");
+            ->with('success', "{$activityId} planned. The team can see it on their dashboard.");
     }
 
     public function show(string $activityId, HubApiService $hub): View
@@ -325,16 +325,16 @@ class PatrolController extends Controller
 
         if (empty($result['returned'])) {
             return back()->withErrors([
-                'traffic_police_id' => 'The officer is already in the crew or the activity no longer exists.',
+                'traffic_police_id' => 'The officer is already in the team or the activity no longer exists.',
             ], 'crew');
         }
     } catch (\Throwable $e) {
         report($e);
 
-        return back()->with('error', 'Adding the officer could not be confirmed. Reload the crew list before retrying.');
+        return back()->with('error', 'Adding the officer could not be confirmed. Reload the team list before retrying.');
     }
 
-    return back()->with('success', "{$officer->full_name} joined the crew as {$data['role']}.");
+    return back()->with('success', "{$officer->full_name} joined the team as {$data['role']}.");
 }
 
     public function removeCrew(Request $request, string $activityId, string $officerId, HubApiService $hub): RedirectResponse {
@@ -356,14 +356,14 @@ class PatrolController extends Controller
 
         return back()->with(
             'error',
-            'Removal could not be confirmed. Reload the crew list before retrying.'
+            'Removal could not be confirmed. Reload the team list before retrying.'
         );
     }
 
     return match ($outcome) {
-        'removed' => back()->with('success', 'Officer removed from the crew.'),
+        'removed' => back()->with('success', 'Officer removed from the team.'),
         'last_officer' => back()->with('error', 'An activity needs at least one officer. Add someone else first.'),
-        'not_found' => back()->with('error', 'That officer is no longer on this crew.'),
+        'not_found' => back()->with('error', 'That officer is no longer on this team.'),
     };
 }
 }

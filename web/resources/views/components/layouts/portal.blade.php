@@ -7,10 +7,10 @@
         'police', 'senior_police' => [
             // The hotspot map lives on the dashboard; its full-size page counts as part of it.
             ['Dashboard', 'police.dashboard', 'layout-dashboard', 'police.dashboard|police.map'],
-            ['Accident reports', 'police.reports.index', 'file-warning', 'police.reports.*'],
+            ['Accident Reports', 'police.reports.index', 'file-warning', 'police.reports.*'],
             ['Cases', 'police.cases.index', 'folder-open', 'police.cases.*'],
             ...($user->isSeniorPolice() ? [
-            ['Case analysis', 'police.analysis.index', 'chart-column', 'police.analysis.*'],] : []),
+            ['Case Analysis', 'police.analysis.index', 'chart-column', 'police.analysis.*'],] : []),
             ['Enforcement', 'police.patrols.index', 'calendar-clock', 'police.patrols.*'],
             ['Violations', 'police.violations.index', 'ticket', 'police.violations.*'],
         ],
@@ -84,7 +84,7 @@
             <form method="POST" action="{{ route('logout') }}" class="mt-2" data-no-confirm>
                 @csrf
                 <button type="submit" class="flex min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 text-[15px] font-semibold hover:bg-white/10 hover:text-white lg:min-h-9">
-                    <x-lucide-log-out class="size-[18px]" aria-hidden="true" /> Sign out
+                    <x-lucide-log-out class="size-[18px]" aria-hidden="true" /> Sign Out
                 </button>
             </form>
         </div>

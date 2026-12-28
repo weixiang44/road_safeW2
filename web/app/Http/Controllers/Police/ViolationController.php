@@ -42,7 +42,7 @@ public function index(Request $request, \App\Services\HubApiService $hub): View
     $type = $request->query('type');
     $outcome = in_array($request->query('outcome'), [...self::OUTCOME_TYPES, 'none'], true)
         ? $request->query('outcome') : null;
-    $source = in_array($request->query('source'), ['patrol', 'case'], true)
+    $source = in_array($request->query('source'), ['case', 'patrol', 'roadblock', 'speedtrap'], true)
         ? $request->query('source') : null;
     $search = trim((string) $request->query('q', ''));
 
@@ -78,10 +78,16 @@ public function index(Request $request, \App\Services\HubApiService $hub): View
             );
         }
 
-        if ($source === 'patrol') {
-            $violations = $violations->filter(fn ($v) => ! empty($v->activity_id));
-        } elseif ($source === 'case') {
+        if ($source === 'case') {
             $violations = $violations->filter(fn ($v) => ! empty($v->case_id));
+        } elseif ($source) {
+            $violations = $violations->filter(function ($v) use ($source) {
+                // Older Hub versions only return the "Type, Road" display name.
+                $activityType = $v->activity_type ?? Str::before((string) $v->activity_name, ',');
+
+                return ! empty($v->activity_id)
+                    && strtolower(str_replace(' ', '', $activityType)) === $source;
+            });
         }
 
         if ($search !== '') {
@@ -281,14 +287,14 @@ public function storeForPatrol(Request $request, string $activityId): RedirectRe
 
     $data = $request->validateWithBag('violation', $rules + [
         'offender_name' => ['required', 'string', 'min:3', 'max:150', 'regex:'.Identity::NAME_PATTERN],
-        'person_role' => ['required', Rule::in(['Driver', 'Rider', 'Pedestrian'])],
+        'person_role' => ['required', Rule::in(['Driver', 'Rider', 'Passenger', 'Pedestrian'])],
         'contact_info' => ['nullable', 'string', 'max:'.Identity::PHONE_MAX, 'regex:'.Identity::PHONE_PATTERN],
         'vehicle_plate' => [
-            Rule::requiredIf($request->input('person_role') !== 'Pedestrian'),
+            Rule::requiredIf(in_array($request->input('person_role'), ['Driver', 'Rider'], true)),
             'nullable', 'string', 'max:20', 'regex:/^[A-Z0-9 ]+$/',
         ],
         'vehicle_type_id' => [
-            Rule::requiredIf($newVehicle),
+            Rule::requiredIf($plate !== '' && ($newVehicle || $request->has('vehicle_type_id'))),
             'nullable',
             Rule::exists('cases.VEHICLE_TYPE_LOOKUP', 'vehicle_type_id'),
         ],
@@ -306,6 +312,7 @@ public function storeForPatrol(Request $request, string $activityId): RedirectRe
         'contact_info.regex' => 'Enter a mobile number of 10 to 15 digits, for example 012-3456789.',
         'vehicle_plate.required' => 'Enter the plate of the vehicle they were driving or riding.',
         'vehicle_plate.regex' => 'Use letters, numbers and spaces only, e.g. MCD 4821.',
+        'vehicle_type_id.required' => 'Choose a vehicle type for this plate.',
         'vehicle_model.required' => 'This plate is new to RoadSafe, so enter the vehicle model.',
     ] + self::RULE_MESSAGES);
 
