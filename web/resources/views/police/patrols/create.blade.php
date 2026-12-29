@@ -1,4 +1,9 @@
-<x-layouts.portal title="Plan an activity" heading="Plan a patrol, roadblock or speed trap" subheading="Choose where and when, and who is on duty.">
+<x-layouts.portal title="Enforcement Planning" heading="Enforcement Planning" subheading="Choose where and when, and who is on duty.">
+    <style>header > div:has(> button[form="enforcement-plan"]) { margin-inline-start: auto; }</style>
+    <x-slot:actions>
+        <button type="submit" form="enforcement-plan" class="btn btn-primary"><x-lucide-calendar-plus aria-hidden="true" /><span data-label>Confirm plan</span></button>
+    </x-slot:actions>
+
     <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('police.patrols.index') }}" class="font-semibold text-rs-blue underline">Enforcement</a>
         <span class="text-rs-muted">/ New activity</span></nav>
 
@@ -18,11 +23,13 @@
         <script>document.getElementById('error-summary').focus();</script>
     @endif
 
-    <form method="POST" action="{{ route('police.patrols.store') }}" class="grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]" data-submitting="Saving..." novalidate>
+    <form id="enforcement-plan" method="POST" action="{{ route('police.patrols.store') }}" class="grid gap-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]" data-submitting="Saving..." novalidate>
         @csrf
-        <div class="grid content-start gap-3">
-            <fieldset class="card grid gap-3 p-4">
-                <legend class="float-left mb-1 w-full font-display text-lg font-semibold">What and when</legend>
+        <section class="card flex min-w-0 flex-col overflow-hidden h-[34rem] sm:h-[25rem]" aria-labelledby="details-heading">
+            <header class="flex min-h-16 shrink-0 flex-col justify-center border-b border-rs-navy bg-rs-amber px-4 py-2 text-rs-navy">
+                <h2 id="details-heading" class="font-display text-lg font-semibold">Details</h2>
+            </header>
+            <div class="min-h-0 flex-1 overflow-y-auto grid content-start gap-3 p-4">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="field">
                         <label for="activity_type">Type <span class="text-rs-red" aria-hidden="true">*</span></label>
@@ -52,14 +59,61 @@
                     </div>
                 </div>
                 <div class="field">
-                    <label for="description">Briefing notes</label>
-                    <textarea id="description" name="description" rows="3" maxlength="500" class="input"
+                    <label for="description">Descriptions</label>
+                    <textarea id="description" name="description" rows="3" maxlength="500" class="input resize-none"
                               placeholder="What to watch for, e.g. speeding towards the toll in the evening rush">{{ old('description') }}</textarea>
                 </div>
-            </fieldset>
+            </div>
+        </section>
 
-            <fieldset class="card grid gap-3 p-4">
-                <legend class="float-left mb-1 w-full font-display text-lg font-semibold">Where</legend>
+        <section class="card flex min-w-0 flex-col overflow-hidden h-[25rem]" aria-labelledby="team-heading">
+            <header class="flex min-h-16 shrink-0 flex-col justify-center border-b border-rs-navy bg-rs-amber px-4 py-2 text-rs-navy">
+                <h2 id="team-heading" class="font-display text-lg font-semibold">Team</h2>
+            </header>
+            <div class="min-h-0 flex-1 overflow-y-auto flex flex-col gap-3 p-4">
+                @if ($officersError)
+                    <x-db-error :message="$officersError" class="m-0" />
+                @else
+                    <div class="field">
+                        <label for="leader">Team leader <span class="text-rs-red" aria-hidden="true">*</span></label>
+                        <select id="leader" name="leader" class="input" @error('leader') aria-invalid="true" aria-describedby="leader-error" @enderror
+                                @error('crew') aria-invalid="true" aria-describedby="leader-error" @enderror>
+                            @foreach ($officers as $id => $name)
+                                <option value="{{ $id }}" @selected((string) old('leader', auth()->id()) === (string) $id)>{{ $name }}</option>
+                            @endforeach
+                        </select>
+                        @error('leader') <p id="leader-error" class="field-error">{{ $message }}</p> @enderror
+                        @error('crew') <p id="leader-error" class="field-error">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="field">
+                        <label for="member">Team members</label>
+                        <select id="member" class="input">
+                            <option value="">Select an officer to add</option>
+                            @foreach ($officers as $id => $name)
+                                <option value="{{ $id }}">{{ $name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <ul id="members" class="min-h-0 flex-1 overflow-y-auto" aria-label="Selected officers" aria-live="polite">
+                        @foreach ($officers as $id => $name)
+                            <li hidden>
+                                <input type="hidden" value="{{ $id }}" @disabled(!in_array($id, (array) old('crew', [])))>
+                                <div class="flex items-center justify-between gap-2 border-b border-rs-line py-1">
+                                    <span>{{ $name }}</span>
+                                    <button type="button" class="btn btn-sm btn-outline" aria-label="Remove {{ $name }}">Remove</button>
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+        </section>
+
+        <section class="card flex min-w-0 flex-col overflow-hidden h-[41rem] sm:h-[34rem]" aria-labelledby="location-heading">
+            <header class="flex min-h-16 shrink-0 flex-col justify-center border-b border-rs-navy bg-rs-amber px-4 py-2 text-rs-navy">
+                <h2 id="location-heading" class="font-display text-lg font-semibold">Location</h2>
+            </header>
+            <div class="min-h-0 flex-1 overflow-y-auto grid content-start gap-3 p-4">
                 <div class="field">
                     <span class="label" id="map-label">Pin the location <span class="text-rs-red" aria-hidden="true">*</span></span>
                     <p class="field-help" id="map-help">Tap the map, or use one of the suggested roads.</p>
@@ -69,25 +123,26 @@
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="field">
                         <label for="latitude">Latitude</label>
-                        <input id="latitude" name="latitude" type="number" step="0.0000001" class="input" value="{{ old('latitude') }}"
+                        <input id="latitude" name="latitude" type="text" readonly class="input bg-rs-canvas text-rs-muted" value="{{ old('latitude') }}"
                                @error('latitude') aria-invalid="true" aria-describedby="latitude-error" @enderror>
                         @error('latitude') <p id="latitude-error" class="field-error">{{ $message }}</p> @enderror
                     </div>
                     <div class="field">
                         <label for="longitude">Longitude</label>
-                        <input id="longitude" name="longitude" type="number" step="0.0000001" class="input" value="{{ old('longitude') }}">
+                        <input id="longitude" name="longitude" type="text" readonly class="input bg-rs-canvas text-rs-muted" value="{{ old('longitude') }}">
                     </div>
                 </div>
-            </fieldset>
-        </div>
+            </div>
+        </section>
 
-        <div class="grid content-start gap-3">
-            {{-- Hotspot data feeding the plan (DFD: Accident Hotspot Data, D3 to 5.0). --}}
-            <section class="card" aria-labelledby="spots-heading">
-                <div class="card-head">
-                    <h2 id="spots-heading">{{ $predicted->isNotEmpty() ? 'Highest predicted risk' : 'Most accidents, last 180 days' }}</h2>
-
-                </div>
+        <section class="card flex min-w-0 flex-col overflow-hidden h-[34rem]" aria-labelledby="spots-heading">
+            <header class="flex min-h-16 shrink-0 flex-col justify-center border-b border-rs-navy bg-rs-amber px-4 py-2 text-rs-navy">
+                <h2 id="spots-heading" class="font-display text-lg font-semibold">{{ $predicted->isNotEmpty() ? 'AI Recommendation' : 'Most accidents, last 180 days' }}</h2>
+                @if ($predicted->isNotEmpty())
+                    <p class="text-xs">DBSCAN <span aria-hidden="true" class="mx-1">•</span> Random Forest Model</p>
+                @endif
+            </header>
+            <div class="min-h-0 flex-1 overflow-y-auto">
                 @php($spots = $predicted->isNotEmpty() ? $predicted : $busiest)
                 @if ($busiestError && $spots->isEmpty())
                     <x-db-error :message="$busiestError" />
@@ -109,42 +164,62 @@
                         @endforeach
                     </ul>
                 @endif
-            </section>
+            </div>
+        </section>
 
-            <fieldset class="card grid gap-3 p-4">
-                <legend class="float-left mb-1 w-full font-display text-lg font-semibold">Crew</legend>
-                @if ($officersError)
-                    <x-db-error :message="$officersError" class="m-0" />
-                @else
-                    <div class="field">
-                        <label for="leader">Team leader <span class="text-rs-red" aria-hidden="true">*</span></label>
-                        <select id="leader" name="leader" class="input" @error('leader') aria-invalid="true" aria-describedby="leader-error" @enderror
-                                @error('crew') aria-invalid="true" aria-describedby="leader-error" @enderror>
-                            @foreach ($officers as $id => $name)
-                                <option value="{{ $id }}" @selected(old('leader', auth()->id()) === $id)>{{ $name }}</option>
-                            @endforeach
-                        </select>
-                        @error('leader') <p id="leader-error" class="field-error">{{ $message }}</p> @enderror
-                        @error('crew') <p id="leader-error" class="field-error">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <p class="text-sm font-semibold">Other officers</p>
-                        <ul class="mt-1 grid gap-1">
-                            @foreach ($officers as $id => $name)
-                                <li>
-                                    <label for="crew-{{ $id }}" class="flex min-h-11 items-center gap-2.5">
-                                        <input id="crew-{{ $id }}" type="checkbox" name="crew[]" value="{{ $id }}" class="size-5 accent-rs-navy"
-                                               @checked(in_array($id, old('crew', []), true))>
-                                        {{ $name }}
-                                    </label>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </div>
-                @endif
-            </fieldset>
-
-            <button type="submit" class="btn btn-primary w-full"><x-lucide-calendar-plus aria-hidden="true" /><span data-label>Plan this activity</span></button>
-        </div>
     </form>
+    <script>
+        (() => {
+            // The portal header sits outside the form, beyond the shared submit handler.
+            const form = document.getElementById('enforcement-plan');
+            const confirmPlan = document.querySelector('button[form="enforcement-plan"]');
+            form.addEventListener('submit', () => {
+                confirmPlan.disabled = true;
+                confirmPlan.querySelector('[data-label]').textContent = form.dataset.submitting;
+            });
+            window.addEventListener('pageshow', () => {
+                confirmPlan.disabled = false;
+                confirmPlan.querySelector('[data-label]').textContent = 'Confirm plan';
+            });
+
+            const picker = document.getElementById('member');
+            if (!picker) return;
+            const leader = document.getElementById('leader');
+            const list = document.getElementById('members');
+            const rows = new Map([...list.querySelectorAll('input')].map(input => [input.value, input]));
+
+            function refresh() {
+                for (const option of picker.options) {
+                    if (!option.value) continue;
+                    const input = rows.get(option.value);
+                    const isLeader = option.value === leader.value;
+                    if (isLeader) input.disabled = true;
+                    // The shared checkbox handler targets named crew inputs. Leave unused rows unnamed.
+                    if (input.disabled) input.removeAttribute('name');
+                    else input.name = 'crew[]';
+                    input.closest('li').hidden = input.disabled;
+                    option.disabled = isLeader || !input.disabled;
+                }
+                picker.value = '';
+            }
+
+            picker.addEventListener('change', () => {
+                const input = rows.get(picker.value);
+                if (!input) return;
+                input.disabled = false;
+                list.append(input.closest('li'));
+                refresh();
+                list.scrollTop = list.scrollHeight;
+            });
+            list.addEventListener('click', event => {
+                const button = event.target.closest('button');
+                if (!button) return;
+                button.closest('li').querySelector('input').disabled = true;
+                refresh();
+                picker.focus();
+            });
+            leader.addEventListener('change', refresh);
+            refresh();
+        })();
+    </script>
 </x-layouts.portal>

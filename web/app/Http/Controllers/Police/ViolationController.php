@@ -192,19 +192,34 @@ public function show(string $violationId): View
         ? Databases::attempt('cases', fn ($db) => [
             'person' => $identityId ? $db->table('INVOLVED_PERSON as p')
                 ->join('PERSON_ROLE_LOOKUP as r', 'r.person_role_id', '=', 'p.person_role_id')
+                ->leftJoin('INVOLVED_VEHICLE as car', 'car.vehicle_plate_number_id', '=', 'p.vehicle_plate_number_id')
                 ->where('p.identity_id', $identityId)
                 ->first([
                     'p.identity_id',
                     'p.full_name',
                     'p.contact_info',
                     'p.vehicle_plate_number_id',
+                    'car.vehicle_model',
                     'r.role_name',
                 ]) : null,
             'case' => $caseId ? $db->table('ACCIDENT_CASE')
                 ->where('case_id', $caseId)
-                ->first(['case_id', 'case_name']) : null,
+                ->first(['case_id', 'case_name', 'location_id']) : null,
         ])
         : [null, null];
+
+    // Incident context is optional. Keep the case link usable when reports are offline.
+    $incident = null;
+    if ($locationId = $offender['case']->location_id ?? null) {
+        try {
+            $origin = $hub->query('mssql', 'case_origin_report', ['location_id' => $locationId]);
+            $row = $origin['rows'][0] ?? [];
+            $incident = collect([$row['report_type'] ?? null, $row['location_description'] ?? null])
+                ->filter()->implode(' · ');
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
 
     $names = People::names($outcomes->pluck('recorded_by_traffic_police_id'));
 
@@ -221,6 +236,8 @@ public function show(string $violationId): View
         'outcomes',
         'offender',
         'offenderError',
+        'incident',
+        'unavailable',
         'names'
     ));
 }

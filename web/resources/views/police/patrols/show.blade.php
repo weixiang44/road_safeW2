@@ -6,31 +6,30 @@
     $statusButtons = ['Ongoing' => ['Start activity', 'btn-primary', 'play'], 'Completed' => ['Mark completed', 'btn-primary', 'circle-check'], 'Cancelled' => ['Cancel activity', 'btn-outline', 'ban']];
 @endphp
 <x-layouts.portal :title="$activity->activity_id">
-    <header class="mb-3 flex flex-wrap items-start justify-between gap-3 font-display text-xl font-bold text-rs-navy">
-        <h1 class="min-w-0 break-words">
-            <span class="block">{{ $activity->activity_type }}</span>
-            <span class="block">{{ Str::after($activity->activity_name, $activity->activity_type.', ') }}</span>
-            <span class="block">{{ $activity->activity_id }}</span>
-        </h1>
-        <div class="ml-auto text-right">
-            <p>{{ $start->format('D j M Y') }}</p>
-            <p>{{ $start->format('g:i a') }} – {{ $end->format($start->isSameDay($end) ? 'g:i a' : 'j M Y, g:i a') }}</p>
-        </div>
-    </header>
+    <style>
+        .activity-summary, .activity-lists { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+        .activity-lists > section { display: flex; flex-direction: column; min-width: 0; height: 24rem; overflow: hidden; }
+        .activity-lists .card-head { flex: none; min-height: 3rem; }
+        .activity-scroll { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+        .activity-scroll th { position: sticky; top: 0; background: var(--color-rs-canvas, #f4f6f9); }
+        @media (min-width: 48rem) {
+            .activity-summary { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
+            .activity-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+    </style>
     <nav aria-label="Breadcrumb" class="mb-2 text-sm">
         <a href="{{ route('police.patrols.index') }}" class="font-semibold text-rs-blue underline">Enforcement</a>
-        <span class="text-rs-muted">/ Activity details</span>
+        <span class="text-rs-muted" aria-current="page">/ {{ $activity->activity_id }}</span>
     </nav>
 
-    <section class="card mb-3 overflow-hidden" aria-labelledby="status-heading">
-        <div class="card-head border-rs-navy bg-rs-amber text-rs-navy"><h2 id="status-heading">Status</h2></div>
-        <div class="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div class="flex flex-wrap items-center gap-3">
-                <x-status-badge :status="$activity->status" class="text-sm" />
-                <span class="text-sm text-rs-muted">Planned by {{ $names[$activity->assigned_by_traffic_police_id] ?? 'Unknown officer' }}</span>
+    <section class="card mb-4 overflow-hidden" aria-labelledby="activity-heading">
+        <div class="card-head border-rs-navy bg-rs-amber text-rs-navy">
+            <div class="flex flex-wrap items-center gap-2">
+                <h1 id="activity-heading" class="font-display text-lg font-semibold">Enforcement Activity Details</h1>
+                <x-status-badge :status="$activity->status" />
             </div>
             @if ($next)
-                <div class="flex flex-wrap gap-3">
+                <div class="ml-auto flex flex-wrap gap-2">
                     @foreach ($next as $status)
                         @php([$label, $class, $icon] = $statusButtons[$status])
                         @if ($status === 'Cancelled')
@@ -46,91 +45,123 @@
                 </div>
             @endif
         </div>
+        <div class="activity-summary p-4">
+            <dl class="grid min-w-0 content-start grid-cols-2 gap-4 break-words">
+                <div class="col-span-2">
+                    <dt class="text-sm font-semibold text-rs-muted">Road</dt>
+                    <dd class="mt-1 flex items-start gap-2 font-display text-lg font-semibold text-rs-navy">
+                        <x-lucide-map-pin class="mt-1 size-5 shrink-0" aria-hidden="true" />
+                        <span>{{ Str::after($activity->activity_name, $activity->activity_type.', ') }}</span>
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-sm font-semibold text-rs-muted">Date</dt>
+                    <dd>{{ $start->format('D j M Y') }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm font-semibold text-rs-muted">Time</dt>
+                    <dd>{{ $start->format('g:i a') }} – {{ $end->format($start->isSameDay($end) ? 'g:i a' : 'j M Y, g:i a') }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm font-semibold text-rs-muted">Type</dt>
+                    <dd>{{ $activity->activity_type }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm font-semibold text-rs-muted">Planned by</dt>
+                    <dd>{{ $names[$activity->assigned_by_traffic_police_id] ?? 'Unknown officer' }}</dd>
+                </div>
+                <div class="col-span-2">
+                    <dt class="text-sm font-semibold text-rs-muted">Descriptions</dt>
+                    <dd class="mt-1 whitespace-pre-line border-l-2 border-rs-amber bg-rs-canvas px-3 py-2">{{ $activity->description ?: 'No briefing notes.' }}</dd>
+                </div>
+            </dl>
+            <div class="min-w-0">
+                <h2 id="location-heading" class="mb-1 text-sm font-semibold text-rs-muted">Location</h2>
+                <div data-point-map data-lat="{{ $activity->latitude }}" data-lng="{{ $activity->longitude }}"
+                     class="h-56 overflow-hidden rounded-md" role="region" aria-labelledby="location-heading"></div>
+            </div>
+        </div>
     </section>
 
-    <div class="mb-3 grid gap-3 lg:grid-cols-2">
-        <section class="card overflow-hidden" aria-labelledby="where-heading">
-            <div class="card-head border-rs-navy bg-rs-amber text-rs-navy"><h2 id="where-heading">Location</h2></div>
-            <div data-point-map data-lat="{{ $activity->latitude }}" data-lng="{{ $activity->longitude }}" class="h-56" role="region"
-                 aria-label="Map pin for {{ $activity->activity_name }}"></div>
-            @if ($activity->description)
-                <div class="p-4 text-sm"><p class="font-semibold">Descriptions</p><p class="mt-1 whitespace-pre-line">{{ $activity->description }}</p></div>
-            @endif
-        </section>
-
+    <div class="activity-lists">
         <section class="card overflow-hidden" aria-labelledby="crew-heading">
             <div class="card-head border-rs-navy bg-rs-amber text-rs-navy"><h2 id="crew-heading">Team</h2></div>
-            <ul class="px-3">
-                @foreach ($crew as $member)
-                    <li class="flex items-center justify-between gap-2 border-t border-rs-line py-2 first:border-t-0">
-                        <div>
-                            <p class="font-semibold">{{ $names[$member->traffic_police_id] ?? 'Unknown officer' }}</p>
-                            <p class="text-sm text-rs-muted">{{ $member->role }}</p>
+            <div class="activity-scroll" tabindex="0" role="region" aria-labelledby="crew-heading">
+                <ul class="px-3">
+                    @foreach ($crew as $member)
+                        <li class="flex items-center justify-between gap-2 border-t border-rs-line py-2 first:border-t-0">
+                            <div>
+                                <p class="font-semibold">{{ $names[$member->traffic_police_id] ?? 'Unknown officer' }}</p>
+                                <p class="text-sm text-rs-muted">{{ $member->role }}</p>
+                            </div>
+                            @if (in_array($activity->status, ['Planned', 'Ongoing'], true) && $crew->count() > 1)
+                                <form method="POST" action="{{ route('police.patrols.crew.remove', [$activity->activity_id, $member->traffic_police_id]) }}">
+                                    @csrf @method('DELETE')
+                                    <button type="submit" class="btn btn-outline btn-sm">Remove<span class="sr-only"> {{ $names[$member->traffic_police_id] ?? 'Unknown officer' }}</span></button>
+                                </form>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+                @if (in_array($activity->status, ['Planned', 'Ongoing'], true) && $available->isNotEmpty())
+                    <form method="POST" action="{{ route('police.patrols.crew', $activity->activity_id) }}" class="grid gap-3 border-t border-rs-line p-4" data-submitting="Adding...">
+                        @csrf
+                        <div class="field">
+                            <label for="traffic_police_id">Add an officer</label>
+                            <select id="traffic_police_id" name="traffic_police_id" class="input" @error('traffic_police_id', 'crew') aria-invalid="true" aria-describedby="crew-error" @enderror>
+                                @foreach ($available as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                            </select>
+                            @error('traffic_police_id', 'crew') <p id="crew-error" class="field-error">{{ $message }}</p> @enderror
                         </div>
-                        @if (in_array($activity->status, ['Planned', 'Ongoing'], true) && $crew->count() > 1)
-                            <form method="POST" action="{{ route('police.patrols.crew.remove', [$activity->activity_id, $member->traffic_police_id]) }}">
-                                @csrf @method('DELETE')
-                                <button type="submit" class="btn btn-outline btn-sm">Remove<span class="sr-only"> {{ $names[$member->traffic_police_id] ?? 'Unknown officer' }}</span></button>
-                            </form>
-                        @endif
-                    </li>
-                @endforeach
-            </ul>
-            @if (in_array($activity->status, ['Planned', 'Ongoing'], true) && $available->isNotEmpty())
-                <form method="POST" action="{{ route('police.patrols.crew', $activity->activity_id) }}" class="grid gap-3 border-t border-rs-line p-4" data-submitting="Adding...">
-                    @csrf
-                    <div class="field">
-                        <label for="traffic_police_id">Add an officer</label>
-                        <select id="traffic_police_id" name="traffic_police_id" class="input" @error('traffic_police_id', 'crew') aria-invalid="true" aria-describedby="crew-error" @enderror>
-                            @foreach ($available as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
-                        </select>
-                        @error('traffic_police_id', 'crew') <p id="crew-error" class="field-error">{{ $message }}</p> @enderror
-                    </div>
-                    <div class="field">
-                        <label for="crew-role">Role</label>
-                        <select id="crew-role" name="role" class="input">
-                            <option value="Officer">Officer</option>
-                            <option value="Team leader">Team leader (replaces the current leader)</option>
-                        </select>
-                    </div>
-                    <div><button type="submit" class="btn btn-outline"><span data-label>Add to team</span></button></div>
-                </form>
+                        <div class="field">
+                            <label for="crew-role">Role</label>
+                            <select id="crew-role" name="role" class="input">
+                                <option value="Officer">Officer</option>
+                                <option value="Team leader">Team leader (replaces the current leader)</option>
+                            </select>
+                        </div>
+                        <div><button type="submit" class="btn btn-outline"><span data-label>Add to team</span></button></div>
+                    </form>
+                @endif
+            </div>
+        </section>
+
+        <section class="card min-w-0 overflow-hidden" aria-labelledby="violations-heading">
+            <div class="card-head border-rs-navy bg-rs-amber text-rs-navy">
+                <h2 id="violations-heading">Violations recorded</h2>
+                @if ($canRecord)
+                    <button type="button" class="btn btn-primary btn-sm" data-dialog-open="violation-dialog"><x-lucide-ticket aria-hidden="true" />Record a violation</button>
+                @endif
+            </div>
+            @if (! $canRecord && $violations->isEmpty())
+                <p class="p-3 text-sm text-rs-muted">
+                    {{ $activity->status === 'Planned' ? 'Start the activity on the day to record violations here.' : 'This activity was cancelled.' }}
+                </p>
+            @elseif ($violations->isEmpty())
+                <p class="p-3 text-sm text-rs-muted">No violations recorded yet.</p>
+            @else
+                <div class="activity-scroll" tabindex="0" role="region" aria-labelledby="violations-heading">
+                    <table class="data-table table-fixed" aria-labelledby="violations-heading">
+                        <thead>
+                            <tr><th scope="col">Offender</th><th scope="col">Violation</th><th scope="col" style="width: 5.5rem"><span class="sr-only">Open</span></th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($violations as $v)
+                                <tr>
+                                    <td>{{ $v->offender_name }}</td>
+                                    <td>{{ $v->violation_name }}</td>
+                                    <td class="text-right">
+                                        <a href="{{ route('police.violations.show', $v->violation_id) }}" class="btn btn-outline btn-sm">
+                                            Open<span class="sr-only"> {{ $v->violation_name }} for {{ $v->offender_name }}</span></a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             @endif
         </section>
     </div>
-
-    <section class="card min-w-0 overflow-hidden" aria-labelledby="violations-heading">
-        <div class="card-head border-rs-navy bg-rs-amber text-rs-navy">
-            <h2 id="violations-heading">Violations recorded</h2>
-            @if ($canRecord)
-                <button type="button" class="btn btn-primary btn-sm" data-dialog-open="violation-dialog"><x-lucide-ticket aria-hidden="true" />Record a violation</button>
-            @endif
-        </div>
-        @if (! $canRecord && $violations->isEmpty())
-            <p class="p-3 text-sm text-rs-muted">
-                {{ $activity->status === 'Planned' ? 'Start the activity on the day to record violations here.' : 'This activity was cancelled.' }}
-            </p>
-        @elseif ($violations->isEmpty())
-            <p class="p-3 text-sm text-rs-muted">No violations recorded yet.</p>
-        @else
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead><tr><th scope="col">Violation</th><th scope="col">Offender</th><th scope="col">Time</th><th scope="col">Outcome</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
-                    <tbody>
-                    @foreach ($violations as $v)
-                        <tr>
-                            <td><span class="block min-w-40">{{ $v->violation_name }}</span></td>
-                            <td class="min-w-36">{{ $v->offender_name }}</td>
-                            <td class="whitespace-nowrap">{{ Carbon::parse($v->violation_date)->format('g:i a') }}</td>
-                            <td>@if ($v->outcome_type){{ $v->outcome_type }}@else<span class="text-rs-muted">Not recorded</span>@endif</td>
-                            <td class="text-right"><a href="{{ route('police.violations.show', $v->violation_id) }}" class="btn btn-outline btn-sm">Open<span class="sr-only"> {{ $v->violation_name }} · {{ $v->offender_name }}</span></a></td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
-    </section>
 
     @if ($canRecord)
         <x-dialog id="violation-dialog" title="Record a violation during {{ $activity->activity_id }}" bag="violation">

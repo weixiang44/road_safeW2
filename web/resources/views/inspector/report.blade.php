@@ -21,11 +21,12 @@
                 <p class="px-3 py-2 text-sm">Total hazards recorded: <strong>{{ $totals->sum() }}</strong> in {{ $totals->count() }} types.</p>
             </section>
 
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 0.75rem;">
             <section class="card">
                 <div class="card-head"><h2>Hazards by type (bar chart)</h2></div>
                 <div class="grid gap-2 px-3 py-2">
                     @foreach ($summary as $row)
-                        <div class="items-center gap-2 text-sm" style="display: grid; grid-template-columns: 180px 1fr 40px;">
+                        <div data-tip="{{ data_get($row, 'category') }}: {{ data_get($row, 'total') }} hazards ({{ round(data_get($row, 'total') / max(1, $totals->sum()) * 100, 1) }}%)" class="items-center gap-2 text-sm" style="display: grid; grid-template-columns: 180px 1fr 40px;">
                             <span>{{ data_get($row, 'category') }}</span>
                             <span><span class="block h-3 bg-rs-amber" style="width: {{ (int) data_get($row, 'total') / $maxType * 100 }}%"></span></span>
                             <span class="text-right">{{ data_get($row, 'total') }}</span>
@@ -52,8 +53,17 @@
                     <p class="px-3 py-2 text-sm text-rs-muted">No hazards recorded yet.</p>
                 @else
                     <div class="px-3 py-2 text-sm" style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px;">
-                        <div role="img" aria-label="Hazards by severity" style="width: 180px; height: 180px; border-radius: 50%; background: conic-gradient({{ implode(', ', $slices) }});"></div>
-                        <ul>
+<svg viewBox="0 0 100 100" role="img" aria-label="Hazards by severity" style="width: 180px; height: 180px; transform: rotate(-90deg);">
+    @php $offset = 0; @endphp
+    @foreach ($severity as $r)
+        @php $share = (int) data_get($r, 'total') / $all * 100; @endphp
+        <circle cx="50" cy="50" r="25" fill="none" stroke-width="50" pathLength="100"
+            stroke="{{ $colors[data_get($r, 'category')] ?? '#64748b' }}"
+            stroke-dasharray="{{ $share }} 100" stroke-dashoffset="-{{ $offset }}"
+            data-tip="{{ data_get($r, 'category') }}: {{ data_get($r, 'total') }} hazards ({{ data_get($r, 'percent') }}%), {{ data_get($r, 'areas') }} areas" />
+        @php $offset += $share; @endphp
+    @endforeach
+</svg>                        <ul>
                             @foreach ($severity as $r)
                                 <li>
                                     <span style="display: inline-block; width: 12px; height: 12px; background: {{ $colors[data_get($r, 'category')] ?? '#64748b' }};"></span>
@@ -66,6 +76,7 @@
                 @endif
             </section>
 
+            </div>
             <section class="card">
                 <div class="card-head"><h2>Hazards reported over time (line chart)</h2></div>
                 <div class="flex flex-wrap gap-2 px-3 py-2">
@@ -80,8 +91,7 @@
                         <line x1="30" y1="170" x2="570" y2="170" stroke="currentColor" opacity="0.3" />
                         <polyline fill="none" stroke="currentColor" stroke-width="2" points="{{ $points->map(fn ($p) => $p['x'].','.$p['y'])->implode(' ') }}" />
                         @foreach ($points as $p)
-                            <circle cx="{{ $p['x'] }}" cy="{{ $p['y'] }}" r="4" fill="currentColor"><title>{{ $p['label'] }}: {{ $p['total'] }}</title></circle>
-                            <text x="{{ $p['x'] }}" y="{{ $p['y'] - 8 }}" text-anchor="middle" font-size="10" fill="currentColor">{{ $p['total'] }}</text>
+<circle cx="{{ $p['x'] }}" cy="{{ $p['y'] }}" r="6" fill="currentColor" data-tip="{{ $p['label'] }}: {{ $p['total'] }} hazards" />                            <text x="{{ $p['x'] }}" y="{{ $p['y'] - 8 }}" text-anchor="middle" font-size="10" fill="currentColor">{{ $p['total'] }}</text>
                         @endforeach
                         <text x="30" y="188" font-size="10" fill="currentColor">{{ $points->first()['label'] }}</text>
                         <text x="570" y="188" text-anchor="end" font-size="10" fill="currentColor">{{ $points->last()['label'] }}</text>
@@ -125,4 +135,16 @@
             </section>
         </div>
     @endif
+    <div id="tip" style="position:fixed; display:none; pointer-events:none; z-index:50; background:#13294b; color:#fff; padding:6px 10px; border-radius:6px; font-size:13px;"></div>
+<script>
+    const tip = document.getElementById('tip');
+    document.addEventListener('mousemove', (e) => {
+        const el = e.target.closest('[data-tip]');
+        tip.style.display = el ? 'block' : 'none';
+        if (!el) return;
+        tip.textContent = el.dataset.tip;
+        tip.style.left = e.clientX + 12 + 'px';
+        tip.style.top = e.clientY + 12 + 'px';
+    });
+</script>
 </x-layouts.portal>

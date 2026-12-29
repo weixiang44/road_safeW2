@@ -4,24 +4,26 @@
         <div class="field min-w-48">
             <label for="type">Offence</label>
             <select id="type" name="type" class="input">
-                <option value="">All offences</option>
+                <option value="">All</option>
                 @foreach ($data['types'] ?? [] as $id => $name)<option value="{{ $id }}" @selected($type === $id)>{{ $name }}</option>@endforeach
-            </select>
-        </div>
-        <div class="field min-w-44">
-            <label for="outcome">Outcome</label>
-            <select id="outcome" name="outcome" class="input">
-                <option value="">Any outcome</option>
-                <option value="none" @selected($outcome === 'none')>Not recorded yet</option>
-                @foreach (\App\Http\Controllers\Police\ViolationController::OUTCOME_TYPES as $s)<option value="{{ $s }}" @selected($outcome === $s)>{{ $s }}</option>@endforeach
             </select>
         </div>
         <div class="field min-w-44">
             <label for="source">Found during</label>
             <select id="source" name="source" class="input">
-                <option value="">Patrols and cases</option>
-                <option value="patrol" @selected($source === 'patrol')>Patrols and roadblocks</option>
-                <option value="case" @selected($source === 'case')>Accident cases</option>
+                <option value="">All</option>
+                <option value="case" @selected($source === 'case')>Accident case</option>
+                <option value="patrol" @selected($source === 'patrol')>Patrol</option>
+                <option value="roadblock" @selected($source === 'roadblock')>Roadblock</option>
+                <option value="speedtrap" @selected($source === 'speedtrap')>Speed trap</option>
+            </select>
+        </div>
+        <div class="field min-w-44">
+            <label for="outcome">Outcome</label>
+            <select id="outcome" name="outcome" class="input">
+                <option value="">All</option>
+                <option value="none" @selected($outcome === 'none')>Not recorded yet</option>
+                @foreach (\App\Http\Controllers\Police\ViolationController::OUTCOME_TYPES as $s)<option value="{{ $s }}" @selected($outcome === $s)>{{ $s }}</option>@endforeach
             </select>
         </div>
         <div class="field min-w-52 flex-1">
@@ -42,12 +44,12 @@
             <div class="table-wrap">
                 <table class="data-table">
                     <caption class="sr-only">{{ $data['violations']->total() }} violations, newest first</caption>
-                    <thead><tr><th scope="col">Violation</th><th scope="col">Offender</th><th scope="col">Date</th><th scope="col">Found during</th><th scope="col">Outcome</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+                    <thead><tr><th scope="col">Offender</th><th scope="col">Violation</th><th scope="col">Date</th><th scope="col">Found during</th><th scope="col">Outcome</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
                     <tbody>
                     @foreach ($data['violations'] as $v)
                         <tr>
-                            <td><span class="id">{{ $v->violation_id }}</span><span class="block min-w-40">{{ $v->violation_name }}</span></td>
-                            <td class="min-w-40">{{ $v->offender_name }}@if ($v->vehicle_plate)<span class="block text-xs text-rs-muted">{{ $v->vehicle_plate }}</span>@endif</td>
+                            <td class="min-w-40">{{ $v->offender_name }}</td>
+                            <td><span class="block min-w-40">{{ $v->violation_name }}</span></td>
                             <td class="whitespace-nowrap">{{ Carbon::parse($v->violation_date)->format('j M Y') }}</td>
                             <td class="min-w-48">
                                 @if ($v->case_id)
@@ -57,7 +59,7 @@
                                 @endif
                             </td>
                             <td>@if ($v->outcome_type){{ $v->outcome_type }}@else<span class="text-rs-muted">Not recorded</span>@endif</td>
-                            <td class="text-right"><a href="{{ route('police.violations.show', $v->violation_id) }}" class="btn btn-outline btn-sm">Open<span class="sr-only"> {{ $v->violation_id }}</span></a></td>
+                            <td class="text-right"><a href="{{ route('police.violations.show', $v->violation_id) }}" class="btn btn-outline btn-sm">Open<span class="sr-only"> {{ $v->violation_name }} · {{ $v->offender_name }}</span></a></td>
                         </tr>
                     @endforeach
                     </tbody>
