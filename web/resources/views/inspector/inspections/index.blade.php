@@ -1,5 +1,5 @@
 @php use Illuminate\Support\Carbon; @endphp
-<x-layouts.portal title="Inspections" heading="Road inspections" subheading="Your inspections, and police requests waiting for an inspector.">
+<x-layouts.portal title="Inspections" heading="Road Inspections" subheading="Your inspections, and police requests waiting for an inspector.">
     <section class="card" aria-label="Inspections">
         {{-- Choosing an option updates the list straight away. --}}
         <form method="GET" action="{{ route('inspector.inspections.index') }}" class="flex flex-wrap items-end gap-2 border-b border-rs-line p-2" data-autofilter>

@@ -1,7 +1,7 @@
 @php use Illuminate\Support\Carbon; @endphp
 <x-layouts.portal title="Schedule an inspection" heading="Schedule a road inspection" subheading="Pick a road, a date and who carries it out.">
     <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('inspector.inspections.index') }}" class="font-semibold text-rs-blue underline">Inspections</a>
-        <span class="text-rs-muted">/ New inspection</span></nav>
+        <span class="text-rs-muted">/ New Inspection</span></nav>
 
     @if ($errors->any())
         <div class="notice notice-error mb-4" role="alert" tabindex="-1" id="error-summary">

@@ -8,6 +8,26 @@
     $outcomesOffline = in_array('outcomes', $unavailable, true);
 @endphp
 <x-layouts.portal :title="$violation->violation_id">
+    <style>
+        /* Keep this view usable with the shared portal's existing CSS bundle. */
+        .violation-summary, .violation-history {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: .75rem;
+        }
+        @media (min-width: 64rem) {
+            .violation-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .violation-history { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        .violation-link-head { min-height: 2.5rem; }
+        .violation-summary dl, .violation-link { padding: 11px .75rem; }
+        .violation-summary dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .5rem; }
+        .violation-summary dt { font-size: .75rem; line-height: 1rem; font-weight: 500; }
+        .violation-summary dd { margin-top: 1px; }
+        .violation-history > section { display: flex; flex-direction: column; height: 12rem; min-width: 0; overflow: hidden; }
+        .violation-history .card-head { flex: none; }
+        .violation-history [role="region"] { flex: 1; min-height: 0; overflow: auto; }
+    </style>
     <header class="mb-3">
         <h1 class="text-xl font-bold">{{ $violation->violation_id }}</h1>
         <p class="mt-1 text-sm text-rs-muted">{{ Carbon::parse($violation->violation_date)->format('D j M Y, g:i a') }}</p>
@@ -20,12 +40,12 @@
         <p class="mb-3 text-sm text-rs-red">{{ $offenderError }}</p>
     @endif
     <div class="grid gap-3 [overflow-wrap:anywhere]">
-        <div class="grid gap-3 lg:grid-cols-3">
+        <div class="violation-summary">
             <section class="card" aria-labelledby="offender-heading">
                 <div class="card-head">
                     <h2 id="offender-heading" class="flex items-center gap-2"><x-lucide-user class="size-4" aria-hidden="true" />Offender</h2>
                 </div>
-                <dl class="grid grid-cols-2 gap-y-2 px-3 py-[11px] text-sm [&_dt]:text-xs [&_dt]:font-medium [&_dd]:mt-px">
+                <dl class="text-sm">
                     <div class="col-span-2">
                         <dt>Name</dt>
                         <dd class="font-semibold">{{ $person->full_name ?? $violation->offender_name ?? 'Unavailable' }}</dd>
@@ -48,7 +68,7 @@
                 <div class="card-head">
                     <h2 id="vehicle-heading" class="flex items-center gap-2"><x-lucide-car class="size-4" aria-hidden="true" />Vehicle</h2>
                 </div>
-                <dl class="grid grid-cols-2 gap-y-2 px-3 py-[11px] text-sm [&_dt]:text-xs [&_dt]:font-medium [&_dd]:mt-px">
+                <dl class="text-sm">
                     <div class="col-span-2">
                         <dt>Type</dt>
                         <dd class="font-semibold">{{ $person->vehicle_type_name ?? '—' }}</dd>
@@ -67,7 +87,7 @@
                 <div class="card-head">
                     <h2 id="offence-heading" class="flex items-center gap-2"><x-lucide-gauge class="size-4" aria-hidden="true" />Offence</h2>
                 </div>
-                <dl class="grid grid-cols-2 gap-y-2 px-3 py-[11px] text-sm [&_dt]:text-xs [&_dt]:font-medium [&_dd]:mt-px">
+                <dl class="text-sm">
                     <div class="col-span-2">
                         <dt>Name</dt>
                         <dd class="font-semibold">{{ $violation->violation_name ?? '—' }}</dd>
@@ -86,10 +106,10 @@
 
         @if ($violation->case_id)
             <section class="card" aria-labelledby="case-heading">
-                <div class="card-head min-h-10">
+                <div class="card-head violation-link-head">
                     <h2 id="case-heading" class="flex items-center gap-2"><x-lucide-briefcase class="size-4" aria-hidden="true" />Linked Accident Case</h2>
                 </div>
-                <div class="px-3 py-[11px] text-sm">
+                <div class="violation-link text-sm">
                     <a href="{{ route('police.cases.show', $violation->case_id) }}" class="text-[15px] font-semibold text-rs-navy hover:underline">
                         {{ $violation->case_id }}@if ($case): {{ $case->case_name }}@endif
                     </a>
@@ -101,22 +121,22 @@
         @endif
         @if ($violation->activity_id)
             <section class="card" aria-labelledby="activity-heading">
-                <div class="card-head min-h-10">
+                <div class="card-head violation-link-head">
                     <h2 id="activity-heading" class="flex items-center gap-2"><x-lucide-briefcase class="size-4" aria-hidden="true" />Linked Enforcement Activity</h2>
                 </div>
-                <div class="px-3 py-[11px] text-sm">
+                <div class="violation-link text-sm">
                     <a href="{{ route('police.patrols.show', $violation->activity_id) }}" class="text-[15px] font-semibold text-rs-navy hover:underline">{{ $violation->activity_id }}: {{ $violation->activity_name }}</a>
                 </div>
             </section>
         @endif
 
-        <div class="grid gap-3 lg:grid-cols-2">
-            <section class="card flex h-48 min-w-0 flex-col overflow-hidden" aria-labelledby="evidence-heading">
-                <div class="card-head shrink-0">
+        <div class="violation-history">
+            <section class="card" aria-labelledby="evidence-heading">
+                <div class="card-head">
                     <h2 id="evidence-heading">Evidence</h2>
                     <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog"><x-lucide-plus aria-hidden="true" />Upload</button>
                 </div>
-                <div class="min-h-0 flex-1 overflow-auto" tabindex="0" role="region" aria-labelledby="evidence-heading">
+                <div tabindex="0" role="region" aria-labelledby="evidence-heading">
                     @if (in_array('evidence', $unavailable, true))
                         <p class="p-3 text-sm text-rs-muted">Evidence unavailable.</p>
                     @elseif ($evidence->isEmpty())
@@ -138,13 +158,13 @@
                     @endif
                 </div>
             </section>
-            <section class="card flex h-48 min-w-0 flex-col overflow-hidden" aria-labelledby="outcome-heading">
-                <div class="card-head shrink-0">
+            <section class="card" aria-labelledby="outcome-heading">
+                <div class="card-head">
                     <h2 id="outcome-heading">Outcome</h2>
                     <button type="button" class="btn btn-sm {{ $outcomes->isEmpty() ? 'btn-primary' : 'btn-outline' }}" data-dialog-open="outcome-dialog">
                         <x-lucide-plus aria-hidden="true" />{{ $outcomes->isEmpty() ? 'Record outcome' : 'Add another outcome' }}</button>
                 </div>
-                <div class="min-h-0 flex-1 overflow-auto" tabindex="0" role="region" aria-labelledby="outcome-heading">
+                <div tabindex="0" role="region" aria-labelledby="outcome-heading">
                     @if ($outcomesOffline)
                         <p class="p-3 text-sm text-rs-muted">Outcome history unavailable.</p>
                     @elseif ($outcomes->isEmpty())
