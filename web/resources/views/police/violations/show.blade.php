@@ -9,130 +9,160 @@
 @endphp
 <x-layouts.portal :title="$violation->violation_id">
     <header class="mb-3">
-        <h1 class="text-xl font-bold">{{ $violation->violation_name }}</h1>
+        <h1 class="text-xl font-bold">{{ $violation->violation_id }}</h1>
+        <p class="mt-1 text-sm text-rs-muted">{{ Carbon::parse($violation->violation_date)->format('D j M Y, g:i a') }}</p>
         <span class="badge mt-1 {{ $latest ? 'bg-rs-amber text-rs-navy' : 'badge-closed' }}">
             {{ $latest->outcome_type ?? ($outcomesOffline ? 'Outcome unavailable' : 'No outcome yet') }}
         </span>
-        <p class="mt-1 text-sm text-rs-muted">{{ $violation->violation_id }} · {{ Carbon::parse($violation->violation_date)->format('D j M Y, g:i a') }}</p>
     </header>
 
-    <div class="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
-        <div class="grid min-w-0 content-start gap-3">
-            <section class="card" aria-labelledby="details-heading">
+    @if ($offenderError)
+        <p class="mb-3 text-sm text-rs-red">{{ $offenderError }}</p>
+    @endif
+    <div class="grid gap-3 [overflow-wrap:anywhere]">
+        <div class="grid gap-3 lg:grid-cols-3">
+            <section class="card" aria-labelledby="offender-heading">
                 <div class="card-head">
-                    <h2 id="details-heading" class="flex items-center gap-2"><x-lucide-tag class="size-4" aria-hidden="true" />Details</h2>
+                    <h2 id="offender-heading" class="flex items-center gap-2"><x-lucide-user class="size-4" aria-hidden="true" />Offender</h2>
                 </div>
-                @if ($offenderError)
-                    <p class="px-3 pt-3 text-sm text-rs-red">{{ $offenderError }}</p>
-                @endif
-                <dl class="grid gap-3 p-3 text-sm [overflow-wrap:anywhere] sm:grid-cols-3">
-                    <div>
-                        <dt class="flex items-center gap-1 text-xs font-semibold uppercase text-rs-muted"><x-lucide-user class="size-4" aria-hidden="true" />Offender</dt>
-                        <dd class="mt-1 font-semibold">{{ $person->full_name ?? $violation->offender_name ?? 'Unavailable' }}</dd>
-                        @if ($person)
-                            <dd class="text-rs-muted">{{ $person->role_name }}</dd>
-                            @if ($person->contact_info)
-                                <dd class="mt-2 flex items-center gap-1"><x-lucide-phone class="size-4" aria-hidden="true" />{{ $person->contact_info }}</dd>
-                            @endif
-                        @endif
+                <dl class="grid grid-cols-2 gap-y-2 px-3 py-[11px] text-sm [&_dt]:text-xs [&_dt]:font-medium [&_dd]:mt-px">
+                    <div class="col-span-2">
+                        <dt>Name</dt>
+                        <dd class="font-semibold">{{ $person->full_name ?? $violation->offender_name ?? 'Unavailable' }}</dd>
+                    </div>
+                    <div class="col-span-2">
+                        <dt>IC Number</dt>
+                        <dd class="font-semibold">{{ $person->ic_number ?? '—' }}</dd>
                     </div>
                     <div>
-                        <dt class="flex items-center gap-1 text-xs font-semibold uppercase text-rs-muted"><x-lucide-car class="size-4" aria-hidden="true" />Vehicle</dt>
-                        <dd class="mt-1 font-semibold">{{ $person->vehicle_plate_number_id ?? $violation->vehicle_plate ?? ($offenderError ? 'Unavailable' : 'None recorded') }}</dd>
-                        @if ($person?->vehicle_model)
-                            <dd class="text-rs-muted">{{ $person->vehicle_model }}</dd>
-                        @endif
+                        <dt>Role</dt>
+                        <dd>{{ $person->role_name ?? '—' }}</dd>
                     </div>
                     <div>
-                        <dt class="flex items-center gap-1 text-xs font-semibold uppercase text-rs-muted"><x-lucide-gauge class="size-4" aria-hidden="true" />Offence</dt>
-                        <dd class="mt-1 font-semibold">{{ $violation->violation_name }}</dd>
-                        @if ($violation->type_description)
-                            <dd class="text-rs-muted">{{ $violation->type_description }}</dd>
-                        @endif
-                    </div>
-                    <div class="sm:col-span-3">
-                        <dt class="flex items-center gap-1 text-xs font-semibold uppercase text-rs-muted"><x-lucide-file-text class="size-4" aria-hidden="true" />{{ $violation->case_id ? 'Case description' : 'Violation description' }}</dt>
-                        <dd class="mt-1 whitespace-pre-line">{{ $violation->description ?: 'No description recorded.' }}</dd>
+                        <dt>Phone Number</dt>
+                        <dd class="font-semibold">{{ $person->contact_info ?? '—' }}</dd>
                     </div>
                 </dl>
             </section>
-
-            <section class="card min-w-0" aria-labelledby="evidence-heading">
+            <section class="card" aria-labelledby="vehicle-heading">
                 <div class="card-head">
+                    <h2 id="vehicle-heading" class="flex items-center gap-2"><x-lucide-car class="size-4" aria-hidden="true" />Vehicle</h2>
+                </div>
+                <dl class="grid grid-cols-2 gap-y-2 px-3 py-[11px] text-sm [&_dt]:text-xs [&_dt]:font-medium [&_dd]:mt-px">
+                    <div class="col-span-2">
+                        <dt>Type</dt>
+                        <dd class="font-semibold">{{ $person->vehicle_type_name ?? '—' }}</dd>
+                    </div>
+                    <div class="col-span-2">
+                        <dt>Model</dt>
+                        <dd class="font-semibold">{{ $person->vehicle_model ?? '—' }}</dd>
+                    </div>
+                    <div class="col-span-2">
+                        <dt>Plate Number</dt>
+                        <dd class="font-semibold">{{ $person->vehicle_plate_number_id ?? $violation->vehicle_plate ?? ($offenderError ? 'Unavailable' : 'None recorded') }}</dd>
+                    </div>
+                </dl>
+            </section>
+            <section class="card" aria-labelledby="offence-heading">
+                <div class="card-head">
+                    <h2 id="offence-heading" class="flex items-center gap-2"><x-lucide-gauge class="size-4" aria-hidden="true" />Offence</h2>
+                </div>
+                <dl class="grid grid-cols-2 gap-y-2 px-3 py-[11px] text-sm [&_dt]:text-xs [&_dt]:font-medium [&_dd]:mt-px">
+                    <div class="col-span-2">
+                        <dt>Name</dt>
+                        <dd class="font-semibold">{{ $violation->violation_name ?? '—' }}</dd>
+                    </div>
+                    <div class="col-span-2">
+                        <dt>Offence Description</dt>
+                        <dd class="whitespace-pre-line">{{ $violation->type_description ?? '—' }}</dd>
+                    </div>
+                    <div class="col-span-2">
+                        <dt>Officer notes</dt>
+                        <dd class="whitespace-pre-line">{{ $violation->description ?: 'No notes recorded.' }}</dd>
+                    </div>
+                </dl>
+            </section>
+        </div>
+
+        @if ($violation->case_id)
+            <section class="card" aria-labelledby="case-heading">
+                <div class="card-head min-h-10">
+                    <h2 id="case-heading" class="flex items-center gap-2"><x-lucide-briefcase class="size-4" aria-hidden="true" />Linked Accident Case</h2>
+                </div>
+                <div class="px-3 py-[11px] text-sm">
+                    <a href="{{ route('police.cases.show', $violation->case_id) }}" class="text-[15px] font-semibold text-rs-navy hover:underline">
+                        {{ $violation->case_id }}@if ($case): {{ $case->case_name }}@endif
+                    </a>
+                    @if ($incident)
+                        <p class="text-rs-muted">Incident: {{ $incident }}</p>
+                    @endif
+                </div>
+            </section>
+        @endif
+        @if ($violation->activity_id)
+            <section class="card" aria-labelledby="activity-heading">
+                <div class="card-head min-h-10">
+                    <h2 id="activity-heading" class="flex items-center gap-2"><x-lucide-briefcase class="size-4" aria-hidden="true" />Linked Enforcement Activity</h2>
+                </div>
+                <div class="px-3 py-[11px] text-sm">
+                    <a href="{{ route('police.patrols.show', $violation->activity_id) }}" class="text-[15px] font-semibold text-rs-navy hover:underline">{{ $violation->activity_id }}: {{ $violation->activity_name }}</a>
+                </div>
+            </section>
+        @endif
+
+        <div class="grid gap-3 lg:grid-cols-2">
+            <section class="card flex h-48 min-w-0 flex-col overflow-hidden" aria-labelledby="evidence-heading">
+                <div class="card-head shrink-0">
                     <h2 id="evidence-heading">Evidence</h2>
                     <button type="button" class="btn btn-outline btn-sm" data-dialog-open="evidence-dialog"><x-lucide-plus aria-hidden="true" />Upload</button>
                 </div>
-                @if (in_array('evidence', $unavailable, true))
-                    <p class="p-3 text-sm text-rs-muted">Evidence unavailable.</p>
-                @elseif ($evidence->isEmpty())
-                    <p class="p-3 text-sm text-rs-muted">No evidence yet, such as a photo, speed camera reading or breathalyser result.</p>
-                @else
-                    <div class="table-wrap">
+                <div class="min-h-0 flex-1 overflow-auto" tabindex="0" role="region" aria-labelledby="evidence-heading">
+                    @if (in_array('evidence', $unavailable, true))
+                        <p class="p-3 text-sm text-rs-muted">Evidence unavailable.</p>
+                    @elseif ($evidence->isEmpty())
+                        <p class="p-3 text-sm text-rs-muted">No evidence yet, such as a photo, speed camera reading or breathalyser result.</p>
+                    @else
                         <table class="data-table">
-                            <thead><tr><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Added</th><th scope="col" class="text-right">Action</th></tr></thead>
+                            <thead class="sticky top-0 bg-rs-canvas"><tr><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Added</th><th scope="col" class="text-right">Action</th></tr></thead>
                             <tbody>
                             @foreach ($evidence as $e)
                                 <tr>
-                                    <td class="whitespace-nowrap font-semibold">{{ $e->evidence_type }}</td>
-                                    <td class="min-w-40 [overflow-wrap:anywhere]">{{ $e->description ?: '-' }}</td>
+                                    <td class="min-w-20 font-semibold">{{ $e->evidence_type }}</td>
+                                    <td class="w-1/2 min-w-32">{{ $e->description ?: '-' }}</td>
                                     <td class="whitespace-nowrap tabular-nums">{{ Carbon::parse($e->uploaded_at)->format('j M Y') }}</td>
                                     <td class="text-right"><x-open-button :href="route('police.violations.evidence.file', [$violation->violation_id, $e->violation_evidence_id])" new-tab :label="$e->violation_evidence_id" /></td>
                                 </tr>
                             @endforeach
                             </tbody>
                         </table>
-                    </div>
-                @endif
+                    @endif
+                </div>
             </section>
-        </div>
-
-        <div class="grid min-w-0 content-start gap-3">
-            @if ($violation->case_id)
-                <section class="card" aria-labelledby="case-heading">
-                    <div class="card-head"><h2 id="case-heading">Linked Accident Case</h2></div>
-                    <div class="flex items-start gap-2 p-3 text-sm [overflow-wrap:anywhere]">
-                        <x-lucide-briefcase class="mt-1 size-4 shrink-0" aria-hidden="true" />
-                        <div>
-                            <a href="{{ route('police.cases.show', $violation->case_id) }}" class="font-semibold text-rs-blue hover:underline">
-                                {{ $violation->case_id }}@if ($case): {{ $case->case_name }}@endif
-                            </a>
-                            @if ($incident)
-                                <p class="mt-1 text-rs-muted">Incident: {{ $incident }}</p>
-                            @endif
-                        </div>
-                    </div>
-                </section>
-            @endif
-            @if ($violation->activity_id)
-                <section class="card" aria-labelledby="activity-heading">
-                    <div class="card-head"><h2 id="activity-heading">Linked Enforcement Activity</h2></div>
-                    <div class="p-3 text-sm [overflow-wrap:anywhere]">
-                        <a href="{{ route('police.patrols.show', $violation->activity_id) }}" class="font-semibold text-rs-blue hover:underline">{{ $violation->activity_id }}: {{ $violation->activity_name }}</a>
-                    </div>
-                </section>
-            @endif
-
-            <section class="card border-rs-amber" aria-labelledby="outcome-heading">
-                <div class="card-head">
+            <section class="card flex h-48 min-w-0 flex-col overflow-hidden" aria-labelledby="outcome-heading">
+                <div class="card-head shrink-0">
                     <h2 id="outcome-heading">Outcome</h2>
                     <button type="button" class="btn btn-sm {{ $outcomes->isEmpty() ? 'btn-primary' : 'btn-outline' }}" data-dialog-open="outcome-dialog">
                         <x-lucide-plus aria-hidden="true" />{{ $outcomes->isEmpty() ? 'Record outcome' : 'Add another outcome' }}</button>
                 </div>
-                @if ($outcomesOffline)
-                    <p class="p-3 text-sm text-rs-muted">Outcome history unavailable.</p>
-                @elseif ($outcomes->isEmpty())
-                    <p class="p-3 text-sm text-rs-muted">No outcome yet. Record whether a summons was issued, a warning given, the vehicle impounded or the case sent to court.</p>
-                @else
-                    <ul class="grid gap-2 p-3">
-                        @foreach ($history as $o)
-                            <li class="rounded-md border-l-4 border-rs-amber bg-rs-amber-100 px-3 py-2 [overflow-wrap:anywhere]">
-                                <p class="font-semibold">{{ $o->outcome_type }}</p>
-                                <p class="text-sm text-rs-muted">{{ Carbon::parse($o->outcome_date)->format('j M Y') }} · recorded by {{ $names[$o->recorded_by_traffic_police_id] ?? 'an officer' }}</p>
-                                @if ($o->description)<p class="mt-1 text-sm">{{ $o->description }}</p>@endif
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
+                <div class="min-h-0 flex-1 overflow-auto" tabindex="0" role="region" aria-labelledby="outcome-heading">
+                    @if ($outcomesOffline)
+                        <p class="p-3 text-sm text-rs-muted">Outcome history unavailable.</p>
+                    @elseif ($outcomes->isEmpty())
+                        <p class="p-3 text-sm text-rs-muted">No outcome yet. Record whether a summons was issued, a warning given, the vehicle impounded or the case sent to court.</p>
+                    @else
+                        <ul class="grid gap-2 p-3">
+                            @foreach ($history as $o)
+                                <li class="rounded-md border-l-4 border-rs-amber bg-rs-amber-100 px-3 py-2 [overflow-wrap:anywhere]">
+                                    <p class="font-semibold">{{ $o->outcome_type }}</p>
+                                    <p class="text-sm text-rs-muted">{{ Carbon::parse($o->outcome_date)->format('j M Y') }} · recorded by {{ $names[$o->recorded_by_traffic_police_id] ?? 'an officer' }}</p>
+                                    @if ($o->description)
+                                        <p class="mt-1 text-sm">{{ $o->description }}</p>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
             </section>
         </div>
     </div>
