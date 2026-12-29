@@ -1,6 +1,35 @@
 import './bootstrap';
 import L from 'leaflet';
 
+import {
+    Chart,
+    DoughnutController,
+    BarController,
+    LineController,
+    ArcElement,
+    BarElement,
+    LineElement,
+    PointElement,
+    CategoryScale,
+    LinearScale,
+    Tooltip,
+    Legend
+} from 'chart.js';
+
+Chart.register(
+    DoughnutController,
+    BarController,
+    LineController,
+    ArcElement,
+    BarElement,
+    LineElement,
+    PointElement,
+    CategoryScale,
+    LinearScale,
+    Tooltip,
+    Legend
+);
+
 const MELAKA = [2.25, 102.25];
 const BRAND = { navy: '#13294b', amber: '#f2b705' };
 
@@ -479,6 +508,87 @@ function initNavToggle() {
     });
 }
 
+
+
+/* IT Admin Dashboard: interactive user analytics */
+function initAdminDashboardCharts() {
+    const selector = document.getElementById('report-type');
+    const canvas = document.getElementById('report-chart');
+    const heading = document.getElementById('chart-heading');
+    const emptyMessage = document.getElementById('chart-empty');
+
+    if (!selector || !canvas) return;
+
+    const dataElement = document.getElementById('dashboard-chart-data');
+    if (!dataElement) return;
+
+    const data = JSON.parse(dataElement.textContent);
+    let chart = null;
+
+    const renderChart = () => {
+        const selected = selector.value;
+        const config = data[selected];
+
+        if (!config) return;
+
+        const hasData = config.labels.length > 0 && config.values.length > 0;
+
+        heading.textContent = {
+            registrations: 'New Account Registration Trends',
+            users: 'User Distribution by Role'
+        }[selected];
+
+        emptyMessage.classList.toggle('hidden', hasData);
+        canvas.parentElement.classList.toggle('hidden', !hasData);
+
+        if (chart) {
+            chart.destroy();
+            chart = null;
+        }
+
+        if (!hasData) return;
+
+        chart = new Chart(canvas, {
+            type: config.type,
+            data: {
+                labels: config.labels,
+                datasets: [{
+                    label: config.label,
+                    data: config.values,
+                    backgroundColor: config.type === 'line'
+                        ? '#3984c6'
+                        : ['#13294b', '#f2b705', '#3984c6', '#26966d', '#c2410c', '#8b5cf6'],
+                    borderColor: config.type === 'line' ? '#3984c6' : '#ffffff',
+                    borderWidth: 2,
+                    tension: 0.3,
+                    fill: false
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: config.type === 'doughnut',
+                        position: 'bottom'
+                    }
+                },
+                scales: config.type === 'line' ? {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { precision: 0 }
+                    }
+                } : {}
+            }
+        });
+    };
+
+    selector.addEventListener('change', renderChart);
+    renderChart();
+}
+
+
+initAdminDashboardCharts();
 initReportMap();
 initPointMaps();
 initHotspotMap();

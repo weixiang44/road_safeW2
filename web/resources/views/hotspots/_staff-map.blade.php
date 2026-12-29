@@ -4,7 +4,7 @@
 @php($singular = \Illuminate\Support\Str::singular(strtolower($map['plannedLabel'])))
 <section class="card min-w-0 overflow-hidden" aria-labelledby="map-heading">
     <div class="card-head">
-        <h2 id="map-heading">Hotspot map</h2>
+        <h2 id="map-heading">Hotspot Map</h2>
         @isset($fullRoute)
             <a href="{{ route($fullRoute) }}" class="text-sm font-semibold text-rs-blue underline">Full map</a>
         @endisset

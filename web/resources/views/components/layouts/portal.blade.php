@@ -22,10 +22,9 @@
         ],
         
         'it' => [
-    ['Audit trail', 'it.audit', 'scroll-text', 'it.audit*'],
+    ['Admin Dashboard', 'it.dashboard', 'layout-dashboard', 'it.dashboard'],
     ['User management', 'it.users.index', 'users', 'it.users.*'],
     ['Database maintenance', 'it.backups', 'database-backup', 'it.backups*'],
-    ['Inspection report', 'it.report', 'file-text', 'it.report'],
 ],
         default => [
             ['Dashboard', 'reports.dashboard', 'layout-dashboard', 'reports.dashboard'],

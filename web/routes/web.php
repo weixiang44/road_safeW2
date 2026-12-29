@@ -170,7 +170,12 @@ Route::middleware(['auth', 'role:inspector'])->prefix('inspector')->name('inspec
 
 // IT officer (DFD 1.0): audit trail and database maintenance
 Route::middleware(['auth', 'role:it'])->prefix('it')->name('it.')->group(function () {
-    Route::get('/', [SystemController::class, 'audit'])->name('audit');
+
+    // Main IT Admin Dashboard
+    Route::get('/', [SystemController::class, 'dashboard'])->name('dashboard');
+
+    // Full Audit Trail
+    Route::get('/audit', [SystemController::class, 'audit'])->name('audit');
     
     Route::get('/inspection-report', function (\Illuminate\Http\Request $request, \App\Services\HubApiService $hub) {
         $period = $request->query('period');

@@ -86,13 +86,21 @@ if ($user->must_change_password) {
     return redirect()->route('password.change');
 }
 
-        // Go back to the page that asked for sign-in, but only if this role may open it.
-        $intended = $request->session()->pull('url.intended');
-        if ($intended && $this->roleCanOpen($user, $intended)) {
-            return redirect()->to($intended);
-        }
+      // IT Officers always land on the Admin Dashboard after login.
+if ($user->roleKey() === 'it') {
+    $request->session()->forget('url.intended');
 
-        return redirect()->route($user->homeRoute());
+    return redirect()->route('it.dashboard');
+}
+
+// Other roles may return to their intended page.
+$intended = $request->session()->pull('url.intended');
+
+if ($intended && $this->roleCanOpen($user, $intended)) {
+    return redirect()->to($intended);
+}
+
+return redirect()->route($user->homeRoute());
     }
 
     private function roleCanOpen(User $user, string $url): bool

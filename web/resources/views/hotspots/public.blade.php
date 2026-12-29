@@ -2,7 +2,7 @@
 {{-- Guests only: a signed-in public user sees the same map on their dashboard. --}}
 <x-layouts.public title="Accident hotspots">
     <div class="mx-auto w-full min-w-0 max-w-6xl px-4 py-4">
-        <h1 class="text-xl font-bold">Accident hotspots in Melaka</h1>
+        <h1 class="text-xl font-bold">Accident Hotspots in Melaka</h1>
         <p class="text-sm text-rs-muted">Roads where accidents keep happening, ranked by the chance of another in the next 30 days.</p>
         <div class="lane-line mb-3 mt-2" aria-hidden="true"></div>
 

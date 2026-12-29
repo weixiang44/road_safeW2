@@ -7,8 +7,25 @@
         default => 'badge-closed',
     };
 @endphp
+
 <x-layouts.portal title="System audit trail">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-sm text-rs-muted">
+            <a href="{{ route('it.dashboard') }}" class="hover:text-rs-ink">
+                Admin Dashboard
+            </a>
+            <span aria-hidden="true">/</span>
+            <span class="font-semibold text-rs-ink">Audit Trail</span>
+        </nav>
+
+        <a href="{{ route('it.dashboard') }}" class="btn btn-outline btn-sm">
+            <x-lucide-arrow-left class="size-4" aria-hidden="true" />
+            Back to Dashboard
+        </a>
+    </div>
+
     <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+
         <div>
             <h1 class="text-2xl font-bold">System audit trail</h1>
             <p class="mt-1 text-rs-muted">Monitoring: <strong class="text-rs-ink">{{ $filters['action'] ?: 'All activity' }}</strong></p>
