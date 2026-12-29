@@ -1,4 +1,7 @@
 <x-layouts.portal title="Inspector dashboard" heading="Dashboard" :subheading="'Road Inspector checks road conditions (JKR / local council), not police · '.now()->format('l, j F Y')">
+    <style>
+    .card-head { background: #fff4d6; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+</style>
     <div class="grid gap-3 xl:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]">
         @include('hotspots._staff-map', ['height' => 'h-[360px] xl:h-[calc(100dvh-12rem)] xl:min-h-[380px]', 'fullRoute' => 'inspector.map'])
 

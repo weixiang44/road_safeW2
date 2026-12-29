@@ -17,10 +17,10 @@
     @endif
 
     <div class="grid gap-3 xl:grid-cols-[minmax(0,1.3fr)_minmax(300px,1fr)]">
-        <form method="POST" action="{{ route('inspector.inspections.store') }}" class="card grid content-start gap-3 p-4" data-submitting="Scheduling..." novalidate>
+        <form method="POST" action="{{ route('inspector.inspections.store') }}" class="card grid content-start gap-3 p-4" data-submitting="Scheduling...">
             @csrf
             <div class="field">
-                <label for="case_id">Accident case</label>
+                <label for="case_id">1. Accident case</label>
                 <select id="case_id" name="case_id" class="input" data-fills="location_area" @error('case_id') aria-invalid="true" aria-describedby="case_id-error" @enderror>
                     <option value="" data-location="">None, this is a routine check</option>
                     @foreach ($allOpen as $c)
@@ -33,7 +33,7 @@
                 @error('case_id') <p id="case_id-error" class="field-error">{{ $message }}</p> @enderror
             </div>
             <div class="field">
-                <label for="location_area">Road or area <span class="text-rs-red" aria-hidden="true">*</span></label>
+                <label for="location_area">2. Road or area <span class="text-rs-red" aria-hidden="true">*</span></label>
                 <input id="location_area" name="location_area" type="text" maxlength="200" required class="input" value="{{ old('location_area') }}"
                        placeholder="Jalan Ayer Keroh, near MITC" @error('location_area') aria-invalid="true" aria-describedby="location_area-error" @enderror>
                 @error('location_area') <p id="location_area-error" class="field-error">{{ $message }}</p> @enderror
@@ -47,7 +47,7 @@
                     @error('inspection_date') <p id="inspection_date-error" class="field-error">{{ $message }}</p> @enderror
                 </div>
                 <div class="field">
-                    <label for="inspector_id">Inspector</label>
+                    <label for="inspector_id">4. Inspector</label>
                     @if ($inspectorsError)
                         <p class="field-error">{{ $inspectorsError }}</p>
                     @else

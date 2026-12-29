@@ -1,4 +1,7 @@
 <x-layouts.portal title="Inspector report" heading="Road inspection report" subheading="Hazard summary and trend">
+    <style>
+    .card-head { background: #fff4d6; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+</style>
     @if ($error)
         <div class="card"><x-db-error :message="$error" /></div>
     @else

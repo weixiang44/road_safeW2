@@ -10,10 +10,12 @@
                   :subheading="$inspection->schedule_id.' · '.($requested ? 'requested '.$when->format('j M Y') : $when->format('D j M Y, g:i a').' · '.($names[$inspection->inspector_id] ?? ''))">
     <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('inspector.inspections.index') }}" class="font-semibold text-rs-blue underline">Inspections</a>
         <span class="text-rs-muted">/ {{ $inspection->schedule_id }}</span></nav>
-
+    <style>
+    .card-head { background: #fff4d6; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+</style>
     <section class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="status-heading">
         <div>
-            <h2 id="status-heading" class="text-sm font-semibold text-rs-muted">Status</h2>
+            <h2 id="status-heading" class="text-sm font-semibold text-rs-muted">1. Status</h2>
             <div class="mt-1.5 flex flex-wrap items-center gap-3">
                 <x-status-badge :status="$inspection->status" class="text-sm" />
                 <span class="text-sm text-rs-muted">{{ $hazards->count() }} {{ Str::plural('hazard', $hazards->count()) }} recorded</span>
@@ -48,11 +50,10 @@
         </section>
     @endif
 
-    <div class="grid gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
+        <div class="grid gap-3">
         <section class="card min-w-0 self-start" aria-labelledby="hazards-heading">
             <div class="card-head">
-                <h2 id="hazards-heading">Hazards found</h2>
-                @if ($canRecord)
+<h2 id="hazards-heading">3. Hazards found</h2>                @if ($canRecord)
                     <button type="button" class="btn btn-primary btn-sm" data-dialog-open="hazard-dialog"><x-lucide-triangle-alert aria-hidden="true" />Record a hazard</button>
                 @endif
             </div>
@@ -105,9 +106,9 @@
             @endif
         </section>
 
-        <div class="grid content-start gap-3">
+                <div class="grid content-start gap-3" style="order: -1;">
             <section class="card overflow-hidden" aria-labelledby="case-heading">
-                <div class="card-head"><h2 id="case-heading">{{ $inspection->case_id ? 'Accident case' : 'Routine check' }}</h2></div>
+                <div class="card-head"><h2 id="case-heading">{{ $inspection->case_id ? '2. Accident case' : '2. Routine check' }}</h2></div>
                 @if (! $inspection->case_id)
                     <p class="p-3 text-sm text-rs-muted">Not linked to an accident case.</p>
                 @elseif ($caseError)
@@ -160,7 +161,7 @@
                     </div>
                     <div class="field">
                         <label for="hazard-place">Description <span class="text-rs-red" aria-hidden="true">*</span></label>
-                        <input id="hazard-place" name="description" type="text" maxlength="500" class="input" value="{{ old('description') }}"
+                        <input id="hazard-place" name="description" type="text" required maxlength="500" class="input" value="{{ old('description') }}"
                                placeholder="e.g. Pothole in the left lane, 50 m before the Ayer Keroh traffic lights"
                                @error('description', 'hazard') aria-invalid="true" aria-describedby="hazard-place-error" @enderror>
                         @error('description', 'hazard') <p id="hazard-place-error" class="field-error">{{ $message }}</p> @enderror
@@ -187,7 +188,7 @@
                 @csrf
                 <div class="field">
                     <label for="details-{{ $h->hazard_id }}">Repair needed <span class="text-rs-red" aria-hidden="true">*</span></label>
-                    <textarea id="details-{{ $h->hazard_id }}" name="action_details" rows="3" maxlength="500" autofocus class="input"
+                    <textarea id="details-{{ $h->hazard_id }}" name="action_details" rows="3" required maxlength="500" autofocus class="input"
                               placeholder="e.g. Patch and resurface the damaged section"
                               @error('action_details', 'action-'.$h->hazard_id) aria-invalid="true" aria-describedby="details-{{ $h->hazard_id }}-error" @enderror>{{ $errors->getBag('action-'.$h->hazard_id)->any() ? old('action_details') : '' }}</textarea>
                     @error('action_details', 'action-'.$h->hazard_id) <p id="details-{{ $h->hazard_id }}-error" class="field-error">{{ $message }}</p> @enderror
@@ -202,7 +203,7 @@
                     </div>
                     <div class="field sm:col-span-2">
                         <label for="team-{{ $h->hazard_id }}">Team or contractor <span class="text-rs-red" aria-hidden="true">*</span></label>
-                        <input id="team-{{ $h->hazard_id }}" name="assigned_to" type="text" maxlength="150" class="input" value="{{ $bag->any() ? old('assigned_to') : '' }}"
+                        <input id="team-{{ $h->hazard_id }}" name="assigned_to" type="text" required maxlength="150" class="input" value="{{ $bag->any() ? old('assigned_to') : '' }}"
                                placeholder="e.g. JKR Melaka Tengah road crew B"
                                @error('assigned_to', 'action-'.$h->hazard_id) aria-invalid="true" aria-describedby="team-{{ $h->hazard_id }}-error" @enderror>
                         @error('assigned_to', 'action-'.$h->hazard_id) <p id="team-{{ $h->hazard_id }}-error" class="field-error">{{ $message }}</p> @enderror
