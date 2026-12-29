@@ -11,7 +11,8 @@
     <nav aria-label="Breadcrumb" class="-mt-1 mb-2 text-sm"><a href="{{ route('inspector.inspections.index') }}" class="font-semibold text-rs-blue underline">Inspections</a>
         <span class="text-rs-muted">/ {{ $inspection->schedule_id }}</span></nav>
     <style>
-    .card-head { background: #fff4d6; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+    .card-head { background: #f2b705; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+h1, h2 { text-transform: capitalize; }
 </style>
     <section class="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="status-heading">
         <div>

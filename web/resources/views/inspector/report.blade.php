@@ -1,6 +1,13 @@
 <x-layouts.portal title="Inspector report" heading="Road inspection report" subheading="Hazard summary and trend">
     <style>
-    .card-head { background: #fff4d6; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+    .card-head { background: #f2b705; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+@property --sweep { syntax: '<angle>'; inherits: false; initial-value: 360deg; }
+@keyframes sweep { from { --sweep: 0deg; } }
+svg[aria-label="Hazards by severity"] {
+    mask-image: conic-gradient(from 90deg, #000 var(--sweep), transparent 0);
+    animation: sweep 1s ease-out;
+}
+h1, h2 { text-transform: capitalize; }
 </style>
     @if ($error)
         <div class="card"><x-db-error :message="$error" /></div>
@@ -24,6 +31,45 @@
                 <p class="px-3 py-2 text-sm">Total hazards recorded: <strong>{{ $totals->sum() }}</strong> in {{ $totals->count() }} types.</p>
             </section>
 
+            <section class="card grid gap-3 p-4 sm:grid-cols-2">
+    <div class="field">
+        <label for="report-pick">Select report</label>
+        <select id="report-pick" class="input">
+            <option value="line">Hazard reporting trends</option>
+            <option value="bar">Hazards by type</option>
+            <option value="pie">Hazards by severity</option>
+        </select>
+    </div>
+    <div class="field">
+        <label for="period-pick">Filter period</label>
+        <select id="period-pick" class="input">
+            @foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $key => $text)
+                <option value="{{ $key }}" @selected($period === $key)>{{ $text }}</option>
+            @endforeach
+        </select>
+    </div>
+</section>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const report = document.getElementById('report-pick');
+    const period = document.getElementById('period-pick');
+    const show = () => {
+        document.querySelectorAll('.card-head h2').forEach((h) => {
+            const type = h.textContent.match(/\((bar|pie|line) chart\)/)?.[1];
+            if (!type) return;
+            const card = h.closest('section');
+            card.style.display = type === report.value ? '' : 'none';
+            if (type === 'line') card.children[1].style.display = 'none'; // butang Day/Week lama
+        });
+        period.disabled = report.value !== 'line';
+    };
+    report.value = location.hash.slice(1);
+    if (report.selectedIndex < 0) report.value = 'line';
+    report.onchange = () => { history.replaceState(null, '', '#' + report.value); show(); };
+    period.onchange = () => { location.search = 'period=' + period.value; };
+    show();
+});
+</script>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 0.75rem;">
             <section class="card">
                 <div class="card-head"><h2>Hazards by type (bar chart)</h2></div>
@@ -60,7 +106,7 @@
     @php $offset = 0; @endphp
     @foreach ($severity as $r)
         @php $share = (int) data_get($r, 'total') / $all * 100; @endphp
-        <circle cx="50" cy="50" r="25" fill="none" stroke-width="50" pathLength="100"
+        <circle cx="50" cy="50" r="35" fill="none" stroke-width="30" pathLength="100"
             stroke="{{ $colors[data_get($r, 'category')] ?? '#64748b' }}"
             stroke-dasharray="{{ $share }} 100" stroke-dashoffset="-{{ $offset }}"
             data-tip="{{ data_get($r, 'category') }}: {{ data_get($r, 'total') }} hazards ({{ data_get($r, 'percent') }}%), {{ data_get($r, 'areas') }} areas" />
