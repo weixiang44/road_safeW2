@@ -4,20 +4,6 @@
         .card-head { background: #f2b705; border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
         .rg { display: grid; gap: .75rem; }
         .rg-4 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-        .rg-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
-        .cols { display: flex; gap: 12px; height: 220px; padding: 12px; }
-        .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; font-size: 12px; text-align: center; }
-        .track { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
-        .bar { width: 60%; max-width: 48px; background: #13294b; border-radius: 6px 6px 0 0; transform-origin: bottom; animation: grow 1s ease-out both; }
-        @property --sweep { syntax: '<angle>'; inherits: false; initial-value: 360deg; }
-        .donut { width: 180px; height: 180px; mask-image: conic-gradient(#000 var(--sweep), transparent 0); animation: sweep 1.2s ease-out; }
-        .line { stroke-dasharray: 1; animation: draw 1.5s ease-out both; }
-        .later { animation: fade .6s 1s both; }
-        @keyframes grow { from { transform: scaleY(0); } }
-        @keyframes sweep { from { --sweep: 0deg; } }
-        @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-        @keyframes fade { from { opacity: 0; } }
-        @media (prefers-reduced-motion: reduce) { .bar, .donut, .line, .later { animation: none; } }
     </style>
 
     @if ($error)
@@ -25,19 +11,13 @@
     @else
         @php
             $totals = collect($summary)->map(fn ($r) => (int) data_get($r, 'total'));
-            $maxType = max(1, $totals->max() ?? 0);
             $sev = collect($severity)->mapWithKeys(fn ($r) => [data_get($r, 'category') => (int) data_get($r, 'total')]);
-            $all = max(1, $sev->sum());
             $colors = ['Critical' => '#b3261e', 'High' => '#c2410c', 'Medium' => '#f2b705', 'Low' => '#15803d'];
-            $maxTrend = max(1, collect($trend)->max(fn ($r) => (int) data_get($r, 'total')) ?? 0);
-            $count = count($trend);
-            $points = collect($trend)->values()->map(fn ($r, $i) => [
-                'x' => $count > 1 ? 30 + $i * 540 / ($count - 1) : 300,
-                'y' => 170 - (int) data_get($r, 'total') / $maxTrend * 140,
-                'total' => data_get($r, 'total'),
-                'label' => data_get($r, 'label'),
-            ]);
-            $line = $points->map(fn ($p) => $p['x'].','.$p['y'])->implode(' ');
+            $charts = [
+                'line' => ['title' => 'Hazard Reporting Trends', 'labels' => collect($trend)->map(fn ($r) => data_get($r, 'label'))->values(), 'data' => collect($trend)->map(fn ($r) => (int) data_get($r, 'total'))->values()],
+                'bar' => ['title' => 'Hazards by Type', 'labels' => collect($summary)->map(fn ($r) => data_get($r, 'category'))->values(), 'data' => $totals->values()],
+                'doughnut' => ['title' => 'Hazards by Severity', 'labels' => $sev->keys(), 'data' => $sev->values(), 'colors' => $sev->keys()->map(fn ($k) => $colors[$k] ?? '#64748b')],
+            ];
         @endphp
 
         <div class="rg">
@@ -50,70 +30,28 @@
                 @endforeach
             </div>
 
-            <div class="rg rg-2">
-                <section class="card">
-                    <div class="card-head"><h2>Hazards by type</h2></div>
-                    <div class="cols">
-                        @foreach ($summary as $row)
-                            <div class="col" data-tip="{{ data_get($row, 'category') }}: {{ data_get($row, 'total') }} hazards">
-                                <strong>{{ data_get($row, 'total') }}</strong>
-                                <div class="track"><div class="bar" style="height: {{ (int) data_get($row, 'total') / $maxType * 100 }}%"></div></div>
-                                <span>{{ data_get($row, 'category') }}</span>
-                            </div>
-                        @endforeach
+            <section class="card p-4">
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="field">
+                        <label for="report-pick">Select Report</label>
+                        <select id="report-pick" class="input">
+                            <option value="line">Hazard Reporting Trends</option>
+                            <option value="bar">Hazards by Type</option>
+                            <option value="doughnut">Hazards by Severity</option>
+                        </select>
                     </div>
-                </section>
-
-                <section class="card">
-                    <div class="card-head"><h2>Hazards by severity</h2></div>
-                    <div class="px-3 py-2 text-sm" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px;">
-                        <svg class="donut" viewBox="0 0 100 100" role="img" aria-label="Hazards by severity">
-                            @php $offset = 0; @endphp
-                            @foreach ($severity as $r)
-                                @php $share = (int) data_get($r, 'total') / $all * 100; @endphp
-                                <circle cx="50" cy="50" r="38" fill="none" stroke-width="20" pathLength="100" transform="rotate(-90 50 50)"
-                                    stroke="{{ $colors[data_get($r, 'category')] ?? '#64748b' }}"
-                                    stroke-dasharray="{{ $share }} 100" stroke-dashoffset="-{{ $offset }}"
-                                    data-tip="{{ data_get($r, 'category') }}: {{ data_get($r, 'total') }} hazards ({{ data_get($r, 'percent') }}%), {{ data_get($r, 'areas') }} areas" />
-                                @php $offset += $share; @endphp
+                    <div class="field">
+                        <label for="period-pick">Filter Period</label>
+                        <select id="period-pick" class="input">
+                            @foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $key => $text)
+                                <option value="{{ $key }}" @selected($period === $key)>{{ $text }}</option>
                             @endforeach
-                            <text x="50" y="52" text-anchor="middle" font-size="18" font-weight="bold" fill="#13294b">{{ $sev->sum() }}</text>
-                            <text x="50" y="64" text-anchor="middle" font-size="8" fill="#64748b">Total</text>
-                        </svg>
-                        <ul>
-                            @foreach ($severity as $r)
-                                <li><span style="display: inline-block; width: 12px; height: 12px; background: {{ $colors[data_get($r, 'category')] ?? '#64748b' }};"></span>
-                                    <strong>{{ data_get($r, 'category') }}</strong>: {{ data_get($r, 'total') }} ({{ data_get($r, 'percent') }}%)</li>
-                            @endforeach
-                        </ul>
+                        </select>
                     </div>
-                </section>
-            </div>
-
-            <section class="card">
-                <div class="card-head"><h2>Hazards reported over time</h2></div>
-                <div class="flex flex-wrap gap-2 px-3 py-2">
-                    @foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $key => $text)
-                        <a href="{{ route(request()->route()->getName(), ['period' => $key]) }}" class="btn btn-sm {{ $period === $key ? 'btn-primary' : 'btn-outline' }}">{{ $text }}</a>
-                    @endforeach
                 </div>
-                @if ($count === 0)
-                    <p class="px-3 py-2 text-sm text-rs-muted">No hazards recorded yet.</p>
-                @else
-                    <svg viewBox="0 0 600 200" class="w-full px-3 text-rs-blue" style="max-height: 280px" role="img" aria-label="Hazards over time">
-                        <line x1="30" y1="170" x2="570" y2="170" stroke="currentColor" opacity="0.3" />
-                        <polygon class="later" fill="currentColor" opacity="0.12" points="{{ $points->first()['x'] }},170 {{ $line }} {{ $points->last()['x'] }},170" />
-                        <polyline class="line" pathLength="1" fill="none" stroke="currentColor" stroke-width="2" points="{{ $line }}" />
-                        <g class="later">
-                            @foreach ($points as $p)
-                                <circle cx="{{ $p['x'] }}" cy="{{ $p['y'] }}" r="5" fill="currentColor" data-tip="{{ $p['label'] }}: {{ $p['total'] }} hazards" />
-                                <text x="{{ $p['x'] }}" y="{{ $p['y'] - 8 }}" text-anchor="middle" font-size="10" fill="currentColor">{{ $p['total'] }}</text>
-                            @endforeach
-                        </g>
-                        <text x="30" y="188" font-size="10" fill="currentColor">{{ $points->first()['label'] }}</text>
-                        <text x="570" y="188" text-anchor="end" font-size="10" fill="currentColor">{{ $points->last()['label'] }}</text>
-                    </svg>
-                @endif
+                <h3 id="chart-title" class="mt-4 font-display text-lg font-bold"></h3>
+                <p class="border-b border-rs-line pb-3 text-sm text-rs-muted">Visual breakdown of the selected report.</p>
+                <div class="pt-3" style="position: relative; height: 540px;"><canvas id="report-chart" role="img"></canvas></div>
             </section>
 
             <section class="card">
@@ -152,16 +90,39 @@
         </div>
     @endif
 
-    <div id="tip" style="position:fixed; display:none; pointer-events:none; z-index:50; background:#13294b; color:#fff; padding:6px 10px; border-radius:6px; font-size:13px;"></div>
-    <script>
-        const tip = document.getElementById('tip');
-        document.addEventListener('mousemove', (e) => {
-            const el = e.target.closest('[data-tip]');
-            tip.style.display = el ? 'block' : 'none';
-            if (!el) return;
-            tip.textContent = el.dataset.tip;
-            tip.style.left = e.clientX + 12 + 'px';
-            tip.style.top = e.clientY + 12 + 'px';
-        });
-    </script>
+    @if (! $error)
+        <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+        <script>
+            const charts = @json($charts);
+            const report = document.getElementById('report-pick');
+            const period = document.getElementById('period-pick');
+            let chart;
+            const draw = () => {
+                const type = report.value, c = charts[type];
+                document.getElementById('chart-title').textContent = c.title;
+                period.disabled = type !== 'line';
+                chart?.destroy();
+                const round = type === 'doughnut';
+                chart = new Chart(document.getElementById('report-chart'), {
+                    type,
+                    data: { labels: c.labels, datasets: [{
+                        label: 'Hazards', data: c.data,
+                        backgroundColor: c.colors ?? '#3a84c8',
+                        borderColor: round ? '#fff' : '#3a84c8',
+                        borderWidth: 3, tension: 0.4, pointRadius: 5,
+                    }] },
+                    options: {
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: round, position: 'bottom', labels: { boxWidth: 56, padding: 16 } } },
+                        scales: round ? {} : { y: { beginAtZero: true, ticks: { precision: 0 } } },
+                    },
+                });
+            };
+            report.value = location.hash.slice(1);
+            if (report.selectedIndex < 0) report.value = 'line';
+            report.onchange = () => { history.replaceState(null, '', '#' + report.value); draw(); };
+            period.onchange = () => { location.search = 'period=' + period.value; };
+            draw();
+        </script>
+    @endif
 </x-layouts.portal>
