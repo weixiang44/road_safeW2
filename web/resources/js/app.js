@@ -34,10 +34,16 @@ const MELAKA = [2.25, 102.25];
 const BRAND = { navy: '#13294b', amber: '#f2b705' };
 
 function tiles(map) {
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(map);
+    L.tileLayer(
+        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+        {
+            maxZoom: 19,
+            subdomains: 'abcd',
+            updateWhenIdle: true,
+            keepBuffer: 1,
+            attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        }
+    ).addTo(map);
 }
 
 function pin(latlng) {
