@@ -336,6 +336,17 @@ QUERIES = {
             "params": [],
         },
 
+                "inspection_analytics": {
+            "sql": """
+                SELECT hazard_id, hazard_type, severity_level,
+                       to_char(reported_at, 'YYYY-MM-DD') AS reported_on,
+                       location_area, hazard_state
+                FROM vw_inspection_analytics
+                ORDER BY reported_at
+            """,
+            "params": [],
+        },
+           
                 "inspector_severity_summary": {
             "sql": """
                 SELECT
